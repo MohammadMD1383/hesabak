@@ -1,6 +1,9 @@
 # Miscellaneous
 *.class
 *.log
+.output.txt
+*.jks
+*.keystore
 *.pyc
 *.swp
 .DS_Store

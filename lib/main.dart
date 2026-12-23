@@ -1,17 +1,30 @@
 import 'dart:io';
-import 'package:flutter/material.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
-import 'package:sqflite/sqflite.dart';
+import 'package:cupertino_ui/cupertino_ui.dart' show GlobalCupertinoLocalizations;
+import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart'
+    show GlobalWidgetsLocalizations;
+import 'package:material_ui/material_ui.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'models/app_preferences.dart';
+import 'models/transaction.dart';
 import 'screens/contact_list_screen.dart';
 import 'services/database_helper.dart';
+import 'theme/app_theme.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
 
+  // Enable modern Android 15-17 edge-to-edge system chrome.
+  SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  SystemChrome.setSystemUIOverlayStyle(
+    const SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      systemNavigationBarColor: Colors.transparent,
+      systemNavigationBarDividerColor: Colors.transparent,
+    ),
+  );
+
   if (Platform.isLinux || Platform.isWindows) {
-    // Initialize FFI for desktop
     sqfliteFfiInit();
     databaseFactory = databaseFactoryFfi;
   }
@@ -27,22 +40,19 @@ class HesabakApp extends StatefulWidget {
 }
 
 class _HesabakAppState extends State<HesabakApp> {
-  ThemeMode _themeMode = ThemeMode.system;
-  AppLanguageMode _languageMode = AppLanguageMode.system;
+  AppPreferences _preferences = const AppPreferences();
 
   @override
   void initState() {
     super.initState();
-    _loadThemeMode();
+    _loadPreferences();
   }
 
-  Future<void> _loadThemeMode() async {
-    final mode = await DatabaseHelper.instance.getThemeMode();
-    final languageMode = await DatabaseHelper.instance.getLanguageMode();
+  Future<void> _loadPreferences() async {
+    final prefs = await DatabaseHelper.instance.getPreferences();
     if (!mounted) return;
     setState(() {
-      _themeMode = mode;
-      _languageMode = languageMode;
+      _preferences = prefs;
     });
   }
 
@@ -50,7 +60,7 @@ class _HesabakAppState extends State<HesabakApp> {
     await DatabaseHelper.instance.setThemeMode(mode);
     if (!mounted) return;
     setState(() {
-      _themeMode = mode;
+      _preferences = _preferences.copyWith(themeMode: mode);
     });
   }
 
@@ -58,12 +68,36 @@ class _HesabakAppState extends State<HesabakApp> {
     await DatabaseHelper.instance.setLanguageMode(mode);
     if (!mounted) return;
     setState(() {
-      _languageMode = mode;
+      _preferences = _preferences.copyWith(languageMode: mode);
+    });
+  }
+
+  Future<void> _updateDefaultCurrency(Currency currency) async {
+    await DatabaseHelper.instance.setDefaultCurrency(currency);
+    if (!mounted) return;
+    setState(() {
+      _preferences = _preferences.copyWith(defaultCurrency: currency);
+    });
+  }
+
+  Future<void> _updateAccentColor(AppAccentColor color) async {
+    await DatabaseHelper.instance.setAccentColor(color);
+    if (!mounted) return;
+    setState(() {
+      _preferences = _preferences.copyWith(accentColor: color);
+    });
+  }
+
+  Future<void> _updateUsePersianDigits(bool value) async {
+    await DatabaseHelper.instance.setUsePersianDigits(value);
+    if (!mounted) return;
+    setState(() {
+      _preferences = _preferences.copyWith(usePersianDigits: value);
     });
   }
 
   Locale? get _locale {
-    return switch (_languageMode) {
+    return switch (_preferences.languageMode) {
       AppLanguageMode.system => null,
       AppLanguageMode.en => const Locale('en'),
       AppLanguageMode.fa => const Locale('fa'),
@@ -75,34 +109,29 @@ class _HesabakAppState extends State<HesabakApp> {
     return MaterialApp(
       title: 'حسابک',
       debugShowCheckedModeBanner: false,
-      themeMode: _themeMode,
+      themeMode: _preferences.themeMode,
+      themeAnimationDuration: const Duration(milliseconds: 320),
+      themeAnimationCurve: Curves.easeOutCubic,
       locale: _locale,
       supportedLocales: const [
-        Locale('en'),
         Locale('fa'),
+        Locale('en'),
       ],
       localizationsDelegates: const [
         GlobalMaterialLocalizations.delegate,
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: Colors.teal,
-          brightness: Brightness.light,
-        ),
-        useMaterial3: true,
-      ),
-      darkTheme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: Colors.teal,
-          brightness: Brightness.dark,
-        ),
-        useMaterial3: true,
-      ),
+      theme: AppTheme.light(_preferences.accentColor),
+      darkTheme: AppTheme.dark(_preferences.accentColor),
       home: ContactListScreen(
+        preferences: _preferences,
         onThemeModeChanged: _updateThemeMode,
         onLanguageModeChanged: _updateLanguageMode,
+        onDefaultCurrencyChanged: _updateDefaultCurrency,
+        onAccentColorChanged: _updateAccentColor,
+        onUsePersianDigitsChanged: _updateUsePersianDigits,
+        onDatabaseRestored: _loadPreferences,
       ),
     );
   }

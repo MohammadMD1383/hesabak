@@ -1,14 +1,20 @@
 import 'dart:io';
-import 'package:flutter/material.dart';
-import 'package:sqflite/sqflite.dart';
+import 'dart:typed_data';
+import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart';
-import '../models/contact.dart';
+import 'package:sqflite/sqflite.dart';
 import '../models/app_preferences.dart';
+import '../models/contact.dart';
 import '../models/transaction.dart';
 
 class DatabaseHelper {
   static DatabaseHelper instance = DatabaseHelper._init();
   static Database? _database;
+  static const int _dbVersion = 4;
+  static const List<int> _sqliteMagic = [
+    0x53, 0x51, 0x4C, 0x69, 0x74, 0x65, 0x20, 0x66,
+    0x6F, 0x72, 0x6D, 0x61, 0x74, 0x20, 0x33, 0x00,
+  ];
 
   DatabaseHelper._init();
   DatabaseHelper.internal();
@@ -25,7 +31,7 @@ class DatabaseHelper {
 
     return await openDatabase(
       path,
-      version: 3,
+      version: _dbVersion,
       onCreate: _createDB,
       onUpgrade: _upgradeDB,
       onConfigure: (db) async {
@@ -43,7 +49,10 @@ class DatabaseHelper {
     final dbPath = await getDatabaseFilePath();
     final dir = dirname(dbPath);
     final base = basenameWithoutExtension(dbPath);
-    return join(dir, '${base}_backup.db');
+    final now = DateTime.now();
+    final stamp =
+        '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}';
+    return join(dir, '${base}_backup_$stamp.db');
   }
 
   Future<void> closeDatabase() async {
@@ -53,25 +62,75 @@ class DatabaseHelper {
     }
   }
 
-  Future<void> exportDatabase(String targetPath) async {
+  Future<Uint8List> exportDatabaseBytes() async {
+    // Ensure database exists and all pending writes are flushed before copying.
+    final db = await database;
+    try {
+      await db.rawQuery('PRAGMA wal_checkpoint(TRUNCATE)');
+    } catch (_) {
+      // Ignore if database is not using WAL mode.
+    }
     final sourcePath = await getDatabaseFilePath();
     await closeDatabase();
+    final file = File(sourcePath);
+    if (!await file.exists()) {
+      throw const FileSystemException('Database file does not exist');
+    }
+    return await file.readAsBytes();
+  }
+
+  Future<void> exportDatabase(String targetPath) async {
+    final bytes = await exportDatabaseBytes();
     final targetFile = File(targetPath);
     await targetFile.parent.create(recursive: true);
-    await File(sourcePath).copy(targetFile.path);
+    await targetFile.writeAsBytes(bytes, flush: true);
+  }
+
+  static bool isValidSqliteBytes(Uint8List bytes) {
+    if (bytes.length < 100) return false;
+    for (int i = 0; i < _sqliteMagic.length; i++) {
+      if (bytes[i] != _sqliteMagic[i]) return false;
+    }
+    return true;
+  }
+
+  Future<void> importDatabaseBytes(Uint8List bytes) async {
+    if (!isValidSqliteBytes(bytes)) {
+      throw const FormatException('Invalid SQLite backup file');
+    }
+
+    final destinationPath = await getDatabaseFilePath();
+    await closeDatabase();
+
+    // Clean up any stale WAL/SHM journal files so SQLite reads the restored file cleanly.
+    for (final suffix in ['-wal', '-shm', '-journal']) {
+      final journal = File('$destinationPath$suffix');
+      if (await journal.exists()) {
+        await journal.delete();
+      }
+    }
+
+    final destFile = File(destinationPath);
+    await destFile.parent.create(recursive: true);
+    await destFile.writeAsBytes(bytes, flush: true);
+
+    // Reopen immediately to trigger schema migrations and verify readability.
+    await database;
   }
 
   Future<void> importDatabase(String sourcePath) async {
-    final destinationPath = await getDatabaseFilePath();
-    await closeDatabase();
-    await File(sourcePath).copy(destinationPath);
+    final bytes = await File(sourcePath).readAsBytes();
+    await importDatabaseBytes(bytes);
   }
 
-  Future _createDB(Database db, int version) async {
+  Future<void> _createDB(Database db, int version) async {
     await db.execute('''
       CREATE TABLE contacts (
         id TEXT PRIMARY KEY,
-        name TEXT NOT NULL
+        name TEXT NOT NULL,
+        isPinned INTEGER NOT NULL DEFAULT 0,
+        note TEXT,
+        colorIndex INTEGER NOT NULL DEFAULT 0
       )
     ''');
 
@@ -88,6 +147,10 @@ class DatabaseHelper {
       )
     ''');
 
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_transactions_contactId ON transactions(contactId)',
+    );
+
     await _createSettingsTable(db);
     await _ensureDefaultCurrencyRow(db);
   }
@@ -99,6 +162,26 @@ class DatabaseHelper {
     }
     if (oldVersion < 3) {
       await _migrateTransactionsToRial(db);
+    }
+    if (oldVersion < 4) {
+      final columns = await db.rawQuery('PRAGMA table_info(contacts)');
+      final colNames = columns.map((row) => row['name'] as String).toSet();
+      if (!colNames.contains('isPinned')) {
+        await db.execute(
+          'ALTER TABLE contacts ADD COLUMN isPinned INTEGER NOT NULL DEFAULT 0',
+        );
+      }
+      if (!colNames.contains('note')) {
+        await db.execute('ALTER TABLE contacts ADD COLUMN note TEXT');
+      }
+      if (!colNames.contains('colorIndex')) {
+        await db.execute(
+          'ALTER TABLE contacts ADD COLUMN colorIndex INTEGER NOT NULL DEFAULT 0',
+        );
+      }
+      await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_transactions_contactId ON transactions(contactId)',
+      );
     }
   }
 
@@ -137,28 +220,52 @@ class DatabaseHelper {
   Future<List<Contact>> getAllContacts() async {
     final db = await instance.database;
     final contactsData = await db.query('contacts');
-    
-    List<Contact> contacts = [];
-    for (var contactMap in contactsData) {
-      final transactionsData = await db.query(
-        'transactions',
-        where: 'contactId = ?',
-        whereArgs: [contactMap['id']],
-        orderBy: 'dateTime ASC',
-      );
-      
-      final transactions = transactionsData
-          .map((t) => FinancialTransaction.fromMap(t))
-          .toList();
-          
-      contacts.add(Contact.fromMap(contactMap, transactions));
+    final allTransactionsData = await db.query(
+      'transactions',
+      orderBy: 'dateTime ASC',
+    );
+
+    final Map<String, List<FinancialTransaction>> txByContact = {};
+    for (final row in allTransactionsData) {
+      final contactId = row['contactId'] as String;
+      txByContact
+          .putIfAbsent(contactId, () => [])
+          .add(FinancialTransaction.fromMap(row));
     }
-    return contacts;
+
+    return contactsData.map((contactMap) {
+      final id = contactMap['id'] as String;
+      return Contact.fromMap(contactMap, txByContact[id] ?? []);
+    }).toList();
   }
 
   Future<int> insertContact(Contact contact) async {
     final db = await instance.database;
-    return await db.insert('contacts', contact.toMap(), conflictAlgorithm: ConflictAlgorithm.replace);
+    return await db.insert(
+      'contacts',
+      contact.toMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<int> updateContact(Contact contact) async {
+    final db = await instance.database;
+    return await db.update(
+      'contacts',
+      contact.toMap(),
+      where: 'id = ?',
+      whereArgs: [contact.id],
+    );
+  }
+
+  Future<int> setContactPinned(String id, bool isPinned) async {
+    final db = await instance.database;
+    return await db.update(
+      'contacts',
+      {'isPinned': isPinned ? 1 : 0},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
   }
 
   Future<int> deleteContact(String id) async {
@@ -167,9 +274,16 @@ class DatabaseHelper {
   }
 
   // Transaction operations
-  Future<int> insertTransaction(FinancialTransaction transaction, String contactId) async {
+  Future<int> insertTransaction(
+    FinancialTransaction transaction,
+    String contactId,
+  ) async {
     final db = await instance.database;
-    return await db.insert('transactions', transaction.toMap(contactId), conflictAlgorithm: ConflictAlgorithm.replace);
+    return await db.insert(
+      'transactions',
+      transaction.toMap(contactId),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
   }
 
   Future<int> deleteTransaction(String id) async {
@@ -177,7 +291,10 @@ class DatabaseHelper {
     return await db.delete('transactions', where: 'id = ?', whereArgs: [id]);
   }
 
-  Future<int> updateTransaction(FinancialTransaction transaction, String contactId) async {
+  Future<int> updateTransaction(
+    FinancialTransaction transaction,
+    String contactId,
+  ) async {
     final db = await instance.database;
     return await db.update(
       'transactions',
@@ -187,24 +304,49 @@ class DatabaseHelper {
     );
   }
 
-  // Settings operations
-  Future<Currency> getDefaultCurrency() async {
+  // Settings helpers
+  Future<String?> _getSetting(String key) async {
     final db = await instance.database;
     final rows = await db.query(
       'settings',
       where: 'key = ?',
-      whereArgs: ['default_currency'],
+      whereArgs: [key],
       limit: 1,
     );
+    if (rows.isEmpty) return null;
+    return rows.first['value'] as String?;
+  }
 
-    if (rows.isEmpty) {
+  Future<void> _setSetting(String key, String value) async {
+    final db = await instance.database;
+    await db.insert(
+      'settings',
+      {'key': key, 'value': value},
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<AppPreferences> getPreferences() async {
+    final currency = await getDefaultCurrency();
+    final themeMode = await getThemeMode();
+    final languageMode = await getLanguageMode();
+    final accentColor = await getAccentColor();
+    final usePersianDigits = await getUsePersianDigits();
+    return AppPreferences(
+      themeMode: themeMode,
+      languageMode: languageMode,
+      defaultCurrency: currency,
+      accentColor: accentColor,
+      usePersianDigits: usePersianDigits,
+    );
+  }
+
+  Future<Currency> getDefaultCurrency() async {
+    final value = await _getSetting('default_currency');
+    if (value == null) {
       await setDefaultCurrency(Currency.toman);
       return Currency.toman;
     }
-
-    final value = rows.first['value'] as String?;
-    if (value == null) return Currency.toman;
-
     return Currency.values.firstWhere(
       (e) => e.name == value,
       orElse: () => Currency.toman,
@@ -212,90 +354,72 @@ class DatabaseHelper {
   }
 
   Future<void> setDefaultCurrency(Currency currency) async {
-    final db = await instance.database;
-    await db.insert(
-      'settings',
-      {'key': 'default_currency', 'value': currency.name},
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    await _setSetting('default_currency', currency.name);
   }
 
   Future<ThemeMode> getThemeMode() async {
-    final db = await instance.database;
-    final rows = await db.query(
-      'settings',
-      where: 'key = ?',
-      whereArgs: ['theme_mode'],
-      limit: 1,
-    );
-
-    if (rows.isEmpty) {
+    final value = await _getSetting('theme_mode');
+    if (value == null) {
       await setThemeMode(ThemeMode.system);
       return ThemeMode.system;
     }
-
-    final value = rows.first['value'] as String?;
-    switch (value) {
-      case 'light':
-        return ThemeMode.light;
-      case 'dark':
-        return ThemeMode.dark;
-      default:
-        return ThemeMode.system;
-    }
+    return switch (value) {
+      'light' => ThemeMode.light,
+      'dark' => ThemeMode.dark,
+      _ => ThemeMode.system,
+    };
   }
 
   Future<void> setThemeMode(ThemeMode mode) async {
-    final db = await instance.database;
     final value = switch (mode) {
       ThemeMode.light => 'light',
       ThemeMode.dark => 'dark',
       ThemeMode.system => 'system',
     };
-    await db.insert(
-      'settings',
-      {'key': 'theme_mode', 'value': value},
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    await _setSetting('theme_mode', value);
   }
 
   Future<AppLanguageMode> getLanguageMode() async {
-    final db = await instance.database;
-    final rows = await db.query(
-      'settings',
-      where: 'key = ?',
-      whereArgs: ['language_mode'],
-      limit: 1,
-    );
-
-    if (rows.isEmpty) {
+    final value = await _getSetting('language_mode');
+    if (value == null) {
       await setLanguageMode(AppLanguageMode.system);
       return AppLanguageMode.system;
     }
-
-    final value = rows.first['value'] as String?;
-    switch (value) {
-      case 'en':
-        return AppLanguageMode.en;
-      case 'fa':
-        return AppLanguageMode.fa;
-      default:
-        return AppLanguageMode.system;
-    }
+    return switch (value) {
+      'en' => AppLanguageMode.en,
+      'fa' => AppLanguageMode.fa,
+      _ => AppLanguageMode.system,
+    };
   }
 
   Future<void> setLanguageMode(AppLanguageMode mode) async {
-    final db = await instance.database;
     final value = switch (mode) {
       AppLanguageMode.system => 'system',
       AppLanguageMode.en => 'en',
       AppLanguageMode.fa => 'fa',
     };
+    await _setSetting('language_mode', value);
+  }
 
-    await db.insert(
-      'settings',
-      {'key': 'language_mode', 'value': value},
-      conflictAlgorithm: ConflictAlgorithm.replace,
+  Future<AppAccentColor> getAccentColor() async {
+    final value = await _getSetting('accent_color');
+    if (value == null) return AppAccentColor.emerald;
+    return AppAccentColor.values.firstWhere(
+      (e) => e.name == value,
+      orElse: () => AppAccentColor.emerald,
     );
+  }
+
+  Future<void> setAccentColor(AppAccentColor color) async {
+    await _setSetting('accent_color', color.name);
+  }
+
+  Future<bool> getUsePersianDigits() async {
+    final value = await _getSetting('use_persian_digits');
+    return value == 'true';
+  }
+
+  Future<void> setUsePersianDigits(bool value) async {
+    await _setSetting('use_persian_digits', value ? 'true' : 'false');
   }
 }

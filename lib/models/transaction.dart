@@ -1,4 +1,5 @@
 enum TransactionType { debt, credit, event }
+
 enum Currency { rial, toman }
 
 double convertCurrencyAmount(double amount, Currency from, Currency to) {
@@ -24,6 +25,25 @@ class FinancialTransaction {
     required this.dateTime,
   });
 
+  FinancialTransaction copyWith({
+    String? id,
+    double? amount,
+    Currency? currency,
+    TransactionType? type,
+    String? description,
+    bool clearDescription = false,
+    DateTime? dateTime,
+  }) {
+    return FinancialTransaction(
+      id: id ?? this.id,
+      amount: amount ?? this.amount,
+      currency: currency ?? this.currency,
+      type: type ?? this.type,
+      description: clearDescription ? null : (description ?? this.description),
+      dateTime: dateTime ?? this.dateTime,
+    );
+  }
+
   Map<String, dynamic> toMap(String contactId) {
     return {
       'id': id,
@@ -38,14 +58,20 @@ class FinancialTransaction {
 
   factory FinancialTransaction.fromMap(Map<String, dynamic> map) {
     return FinancialTransaction(
-      id: map['id'],
-      amount: map['amount'],
-      currency: map['currency'] != null 
-          ? Currency.values.firstWhere((e) => e.name == map['currency']) 
+      id: map['id'] as String,
+      amount: (map['amount'] as num?)?.toDouble(),
+      currency: map['currency'] != null
+          ? Currency.values.firstWhere(
+              (e) => e.name == map['currency'],
+              orElse: () => Currency.rial,
+            )
           : null,
-      type: TransactionType.values.firstWhere((e) => e.name == map['type']),
-      description: map['description'],
-      dateTime: DateTime.parse(map['dateTime']),
+      type: TransactionType.values.firstWhere(
+        (e) => e.name == map['type'],
+        orElse: () => TransactionType.debt,
+      ),
+      description: map['description'] as String?,
+      dateTime: DateTime.parse(map['dateTime'] as String),
     );
   }
 
