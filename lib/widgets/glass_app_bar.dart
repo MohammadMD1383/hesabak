@@ -1,14 +1,17 @@
 import 'dart:ui';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+import '../theme/app_theme.dart';
 
 class GlassAppBar extends StatelessWidget implements PreferredSizeWidget {
   final Widget? title;
   final bool centerTitle;
   final List<Widget>? actions;
   final Widget? leading;
+  final double? leadingWidth;
   final bool automaticallyImplyLeading;
   final PreferredSizeWidget? bottom;
   final double blurSigma;
+  final double toolbarHeight;
 
   const GlassAppBar({
     super.key,
@@ -16,24 +19,25 @@ class GlassAppBar extends StatelessWidget implements PreferredSizeWidget {
     this.centerTitle = false,
     this.actions,
     this.leading,
+    this.leadingWidth,
     this.automaticallyImplyLeading = true,
     this.bottom,
-    this.blurSigma = 18,
+    this.blurSigma = 22,
+    this.toolbarHeight = kToolbarHeight + 4,
   });
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bgColor = isDark
-        ? Colors.black.withOpacity(0.4)
-        : Colors.white.withOpacity(0.7);
+    final palette = HesabakPalette.of(context);
 
     return AppBar(
       title: title,
       centerTitle: centerTitle,
       actions: actions,
       leading: leading,
+      leadingWidth: leadingWidth,
       automaticallyImplyLeading: automaticallyImplyLeading,
+      toolbarHeight: toolbarHeight,
       backgroundColor: Colors.transparent,
       elevation: 0,
       scrolledUnderElevation: 0,
@@ -42,7 +46,14 @@ class GlassAppBar extends StatelessWidget implements PreferredSizeWidget {
       flexibleSpace: ClipRect(
         child: BackdropFilter(
           filter: ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
-          child: Container(color: bgColor),
+          child: Container(
+            decoration: BoxDecoration(
+              color: palette.surfaceGlass,
+              border: Border(
+                bottom: BorderSide(color: palette.hairline, width: 1),
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -51,6 +62,6 @@ class GlassAppBar extends StatelessWidget implements PreferredSizeWidget {
   @override
   Size get preferredSize {
     final bottomHeight = bottom?.preferredSize.height ?? 0;
-    return Size.fromHeight(kToolbarHeight + bottomHeight);
+    return Size.fromHeight(toolbarHeight + bottomHeight);
   }
 }

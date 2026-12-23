@@ -1,34 +1,12 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hesabak/main.dart';
-import 'package:hesabak/models/contact.dart';
-import 'package:hesabak/models/transaction.dart';
 import 'package:hesabak/services/database_helper.dart';
-
-class MockDatabaseHelper extends DatabaseHelper {
-  MockDatabaseHelper() : super.internal();
-  final List<Contact> _mockContacts = [];
-
-  @override
-  Future<List<Contact>> getAllContacts() async => _mockContacts;
-
-  @override
-  Future<int> insertContact(Contact contact) async {
-    _mockContacts.add(contact);
-    return 1;
-  }
-}
+import 'mock_database_helper.dart';
 
 void main() {
   setUp(() {
-    DatabaseHelper.instance = MockDatabaseHelper();
+    DatabaseHelper.instance = InMemoryDatabaseHelper();
   });
 
   testWidgets('App starts and shows empty state', (WidgetTester tester) async {
@@ -48,5 +26,18 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('افزودن مخاطب جدید'), findsOneWidget);
+  });
+
+  testWidgets('Settings screen opens and renders appearance and backup cards',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(const HesabakApp());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.settings_rounded));
+    await tester.pumpAndSettle();
+
+    expect(find.text('تنظیمات'), findsOneWidget);
+    expect(find.text('ظاهر و شخصی‌سازی'), findsOneWidget);
+    expect(find.text('زبان و واحد پول'), findsOneWidget);
   });
 }

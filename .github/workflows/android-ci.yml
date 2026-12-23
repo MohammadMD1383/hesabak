@@ -1,0 +1,196 @@
+name: Android CI & Release
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    tags:
+      - 'v*'
+  pull_request:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  analyze-and-test:
+    name: Analyze & Test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Analyze code
+        run: flutter analyze
+
+      - name: Run unit & widget tests
+        run: flutter test
+
+  build-android:
+    name: Build Android Release
+    needs: analyze-and-test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Configure Maven Central mirror for Gradle
+        run: |
+          GRADLE_HOME_DIR="${GRADLE_USER_HOME:-$HOME/.gradle}"
+          mkdir -p "${GRADLE_HOME_DIR}/init.d"
+          cp .github/gradle/maven_central_mirror.gradle "${GRADLE_HOME_DIR}/init.d/"
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Ensure Android 17 (API 37) SDK is installed
+        run: |
+          SDK_MANAGER="${ANDROID_SDK_ROOT:-$ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDK_MANAGER" --licenses > /dev/null 2>&1 || true
+          "$SDK_MANAGER" "platforms;android-37.0" "build-tools;37.0.0"
+
+      - name: Install Flutter dependencies
+        run: flutter pub get
+
+      - name: Configure Android release signing
+        id: signing
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ "$KEYSTORE_PASSWORD" != "__PENDING_USER_PASSWORD__" ]; then
+            echo "$KEYSTORE_B64" | tr -d '\n\r ' | base64 --decode > android/upload-keystore.jks
+
+            # Default key password to store password (standard for PKCS#12 keystores).
+            RESOLVED_KEY_PASSWORD="${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
+
+            # Auto-detect key alias from the keystore if ANDROID_KEY_ALIAS is not set.
+            RESOLVED_KEY_ALIAS="$KEY_ALIAS"
+            if [ -z "$RESOLVED_KEY_ALIAS" ]; then
+              RESOLVED_KEY_ALIAS="$(keytool -J-Duser.language=en -list -v \
+                -keystore android/upload-keystore.jks \
+                -storepass "$KEYSTORE_PASSWORD" \
+                | awk -F': ' '/^Alias name:/{print $2; exit}')"
+            fi
+
+            if [ -z "$RESOLVED_KEY_ALIAS" ]; then
+              echo "::error::Could not determine keyAlias from keystore. Verify ANDROID_KEYSTORE_PASSWORD or set ANDROID_KEY_ALIAS."
+              exit 1
+            fi
+
+            cat <<EOF > android/key.properties
+          storePassword=${KEYSTORE_PASSWORD}
+          keyPassword=${RESOLVED_KEY_PASSWORD}
+          keyAlias=${RESOLVED_KEY_ALIAS}
+          storeFile=upload-keystore.jks
+          EOF
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            echo "Release keystore configured (alias: ${RESOLVED_KEY_ALIAS})."
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+              echo "::error::Missing ANDROID_KEYSTORE_PASSWORD (or ANDROID_KEYSTORE_BASE64) secret for tagged release."
+              exit 1
+            fi
+            echo "::warning::Signing password not set yet; building release with debug fallback keystore."
+          fi
+
+      - name: Resolve build version
+        id: version
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            NAME="${GITHUB_REF#refs/tags/v}"
+          else
+            NAME="$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d'+' -f1)"
+          fi
+          PUBSPEC_CODE="$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d'+' -f2)"
+          CODE=$((PUBSPEC_CODE + GITHUB_RUN_NUMBER))
+          echo "name=${NAME}" >> "$GITHUB_OUTPUT"
+          echo "code=${CODE}" >> "$GITHUB_OUTPUT"
+          echo "Building Hesabak v${NAME} (build ${CODE})"
+
+      - name: Build universal APK
+        run: |
+          flutter build apk --release \
+            --build-name="${{ steps.version.outputs.name }}" \
+            --build-number="${{ steps.version.outputs.code }}"
+
+      - name: Build split-per-ABI APKs
+        run: |
+          flutter build apk --release --split-per-abi \
+            --build-name="${{ steps.version.outputs.name }}" \
+            --build-number="${{ steps.version.outputs.code }}"
+
+      - name: Build Android App Bundle (AAB)
+        run: |
+          flutter build appbundle --release \
+            --build-name="${{ steps.version.outputs.name }}" \
+            --build-number="${{ steps.version.outputs.code }}"
+
+      - name: Package release artifacts
+        run: |
+          mkdir -p dist
+          VER="${{ steps.version.outputs.name }}"
+          SUFFIX=""
+          if [ "${{ steps.signing.outputs.signed }}" != "true" ]; then
+            SUFFIX="-unsigned"
+          fi
+          cp build/app/outputs/flutter-apk/app-release.apk "dist/hesabak-v${VER}-universal${SUFFIX}.apk"
+          if [ -f build/app/outputs/flutter-apk/app-arm64-v8a-release.apk ]; then
+            cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "dist/hesabak-v${VER}-arm64-v8a${SUFFIX}.apk"
+          fi
+          if [ -f build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk ]; then
+            cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk "dist/hesabak-v${VER}-armeabi-v7a${SUFFIX}.apk"
+          fi
+          cp build/app/outputs/bundle/release/app-release.aab "dist/hesabak-v${VER}${SUFFIX}.aab"
+          (cd dist && sha256sum * > SHA256SUMS.txt)
+          ls -lh dist/
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: hesabak-android-v${{ steps.version.outputs.name }}-${{ steps.version.outputs.code }}
+          path: dist/*
+          retention-days: 30
+
+      - name: Publish GitHub Release on tag
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: dist/*
+
+      - name: Clean up signing files
+        if: always()
+        run: rm -f android/upload-keystore.jks android/key.properties
