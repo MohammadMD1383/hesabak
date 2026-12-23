@@ -22,5 +22,5 @@ Add these secrets under **Settings → Secrets and variables → Actions**:
 | --- | --- |
 | `ANDROID_KEYSTORE_BASE64` | Base64-encoded contents of your `.jks` keystore file (`base64 -w0 your-key.jks`) |
 | `ANDROID_KEYSTORE_PASSWORD` | Keystore password (`storePassword`) |
-| `ANDROID_KEY_PASSWORD` | Key password (`keyPassword`) |
-| `ANDROID_KEY_ALIAS` | Key alias inside the `.jks` file (`keyAlias`) |
+| `ANDROID_KEY_PASSWORD` | *(Optional)* Key password — automatically falls back to `ANDROID_KEYSTORE_PASSWORD` for PKCS#12 keystores |
+| `ANDROID_KEY_ALIAS` | *(Optional)* Key alias (`upload`) — automatically detected from the keystore if omitted |
