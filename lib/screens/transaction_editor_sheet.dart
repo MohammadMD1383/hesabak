@@ -4,6 +4,7 @@ import '../utils/app_text.dart';
 import '../utils/currency_formatter.dart';
 import '../utils/persian_utils.dart';
 import '../widgets/button_group.dart';
+import '../widgets/date_picker.dart';
 
 /// Edits [transaction]. Resolves to the changed copy, or null if dismissed.
 Future<FinancialTransaction?> showTransactionEditorSheet(
@@ -88,22 +89,13 @@ class _TransactionEditorSheetState extends State<_TransactionEditorSheet> {
   }
 
   Future<void> _pickDate() async {
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _date,
-      firstDate: DateTime(2015),
-      lastDate: DateTime.now().add(const Duration(days: 365)),
+    final picked = await pickEntryDate(
+      context,
+      initial: _date,
+      persianDigits: widget.persianDigits,
     );
     if (picked == null || !mounted) return;
-    setState(() {
-      _date = DateTime(
-        picked.year,
-        picked.month,
-        picked.day,
-        _date.hour,
-        _date.minute,
-      );
-    });
+    setState(() => _date = picked);
   }
 
   void _save() {

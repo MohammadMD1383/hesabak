@@ -6,7 +6,7 @@ Easy, offline-first debt and expense sharing with friends — designed with Mate
 
 - **Material 3 Expressive UI**: Tonal color palettes, morphing Material shapes, spring-physics motion, wavy balance indicators and container transforms, with light & dark modes. Pick from 4 accents (Emerald, Indigo, Amber, Rose) or follow the Material You wallpaper color on Android 12+. Bundles **Google Sans Flex** and **Vazirmatn** for fully offline typography, and respects the system "remove animations" setting.
 - **Home Financial Dashboard**: Net balance hero with a wavy receivables-vs-payables bar, instant Toman ⇄ Rial toggle, search, connected filter buttons (`All`, `Owed`, `Owing`, `Settled`), smart sorting, pinned contacts, shape-and-color avatars, and a **Financial Insights** tab.
-- **Chat-Style Ledger**: Jalali (Shamsi) & Gregorian date separators, quick-amount increment chips, live Persian & English amount-in-words preview, backdating date picker, 1-tap **Quick Settle**, **Copy Account Statement** for messaging apps, in-chat search/filters, duplicate & full edit (amount, currency, type, date, note), and running balance inspection up to any entry.
+- **Chat-Style Ledger**: Jalali (Shamsi) & Gregorian date separators, quick-amount increment chips, live Persian & English amount-in-words preview, Shamsi (or Gregorian) date picker for backdating, 1-tap **Quick Settle**, **Copy Account Statement** for messaging apps, in-chat search/filters, duplicate & full edit (amount, currency, type, date, note), and running balance inspection up to any entry.
 - **Offline Backup & Restore**: Android 17 Scoped Storage (SAF) compatible `.db` export/import with SQLite integrity verification and instant live reload.
 
 ## Android & CI/CD Setup

@@ -12,6 +12,7 @@ import '../utils/statement_formatter.dart';
 import '../widgets/balance_visuals.dart';
 import '../widgets/button_group.dart';
 import '../widgets/celebration.dart';
+import '../widgets/date_picker.dart';
 import '../widgets/segmented_list.dart';
 import '../widgets/shapes.dart';
 import 'transaction_editor_sheet.dart';
@@ -199,24 +200,14 @@ class _TransactionChatScreenState extends State<TransactionChatScreen> {
   }
 
   Future<void> _pickCustomDate() async {
-    final now = DateTime.now();
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _customDate ?? now,
-      firstDate: DateTime(2015),
-      lastDate: now.add(const Duration(days: 365)),
+    final picked = await pickEntryDate(
+      context,
+      initial: _customDate ?? DateTime.now(),
+      persianDigits: _faDigits,
     );
     if (picked == null || !mounted) return;
     HapticFeedback.selectionClick();
-    setState(() {
-      _customDate = DateTime(
-        picked.year,
-        picked.month,
-        picked.day,
-        now.hour,
-        now.minute,
-      );
-    });
+    setState(() => _customDate = picked);
   }
 
   Future<void> _addTransaction() async {
