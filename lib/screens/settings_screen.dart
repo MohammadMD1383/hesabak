@@ -7,12 +7,17 @@ import '../models/app_preferences.dart';
 import '../models/transaction.dart';
 import '../services/database_helper.dart';
 import '../theme/app_theme.dart';
+import '../theme/motion.dart';
 import '../utils/app_text.dart';
-import '../widgets/animated_widgets.dart';
-import '../widgets/glass_app_bar.dart';
+import '../widgets/button_group.dart';
+import '../widgets/segmented_list.dart';
+import '../widgets/shapes.dart';
 
 class SettingsScreen extends StatefulWidget {
   final AppPreferences? initialPreferences;
+
+  /// Material You wallpaper color, or null where Android does not provide one.
+  final Color? systemAccent;
   final Future<void> Function(ThemeMode mode)? onThemeModeChanged;
   final Future<void> Function(AppLanguageMode mode)? onLanguageModeChanged;
   final Future<void> Function(Currency currency)? onDefaultCurrencyChanged;
@@ -23,6 +28,7 @@ class SettingsScreen extends StatefulWidget {
   const SettingsScreen({
     super.key,
     this.initialPreferences,
+    this.systemAccent,
     this.onThemeModeChanged,
     this.onLanguageModeChanged,
     this.onDefaultCurrencyChanged,
@@ -106,8 +112,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _exportData() async {
     setState(() => _isBusy = true);
     try {
-      final suggestedPath =
-          await DatabaseHelper.instance.getSuggestedBackupPath();
+      final suggestedPath = await DatabaseHelper.instance
+          .getSuggestedBackupPath();
       final bytes = await DatabaseHelper.instance.exportDatabaseBytes();
       if (!mounted) return;
 
@@ -191,7 +197,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               onPressed: () => Navigator.pop(context, false),
               child: Text(AppText.t(context, 'انصراف', 'Cancel')),
             ),
-            ElevatedButton(
+            FilledButton(
               onPressed: () => Navigator.pop(context, true),
               child: Text(AppText.t(context, 'بازیابی', 'Restore')),
             ),
@@ -250,287 +256,394 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final palette = HesabakPalette.of(context);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    if (_isLoading) {
+      return const Center(child: LoadingIndicator.contained());
+    }
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final ledger = LedgerColors.of(context);
+    final muted = text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant);
 
-    return Directionality(
-      textDirection: AppText.direction(context),
-      child: Scaffold(
-        extendBodyBehindAppBar: true,
-        appBar: GlassAppBar(
-          title: Text(AppText.t(context, 'تنظیمات', 'Settings')),
-          centerTitle: true,
-        ),
-        body: AmbientCanvas(
-          child: _isLoading
-              ? const Center(child: CircularProgressIndicator())
-              : Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 680),
-                    child: ListView(
-                      padding: EdgeInsets.fromLTRB(
-                        16,
-                        MediaQuery.of(context).padding.top +
-                            kToolbarHeight +
-                            20,
-                        16,
-                        MediaQuery.of(context).padding.bottom + 32,
-                      ),
-                      children: [
-                        StaggeredEntrance(
-                          index: 0,
-                          child: _SettingsCard(
-                            icon: Icons.palette_rounded,
-                            title: AppText.t(
-                              context,
-                              'ظاهر و شخصی‌سازی',
-                              'Appearance',
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 680),
+        child: ListView(
+          padding: EdgeInsets.fromLTRB(
+            16,
+            MediaQuery.paddingOf(context).top + 20,
+            16,
+            32,
+          ),
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Text(
+                AppText.t(context, 'تنظیمات', 'Settings'),
+                style: text.headlineMediumEmphasized?.copyWith(
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+            const SizedBox(height: 24),
+            SectionLabel(AppText.t(context, 'ظاهر و شخصی‌سازی', 'Appearance')),
+            Entrance(
+              child: ListSegment(
+                last: false,
+                child: _Field(
+                  label: AppText.t(context, 'رنگ تم', 'Accent Color'),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (final accent in AppAccentColor.values)
+                        if (accent != AppAccentColor.dynamic ||
+                            widget.systemAccent != null ||
+                            _prefs.accentColor == accent)
+                          Expanded(
+                            child: _AccentSwatch(
+                              label: _accentLabel(accent),
+                              seed: AppTheme.seedFor(
+                                accent,
+                                systemAccent: widget.systemAccent,
+                              ),
+                              selected: _prefs.accentColor == accent,
+                              onTap: () => _updateAccentColor(accent),
                             ),
-                            children: [
-                              _FieldLabel(
-                                text: AppText.t(context, 'حالت نمایش', 'Theme'),
-                              ),
-                              const SizedBox(height: 8),
-                              AnimatedSegmentedControl<ThemeMode>(
-                                selected: _prefs.themeMode,
-                                onChanged: _updateThemeMode,
-                                options: [
-                                  SegmentOption(
-                                    value: ThemeMode.system,
-                                    label: AppText.t(context, 'سیستم', 'System'),
-                                    icon: Icons.brightness_auto_rounded,
-                                  ),
-                                  SegmentOption(
-                                    value: ThemeMode.light,
-                                    label: AppText.t(context, 'روشن', 'Light'),
-                                    icon: Icons.light_mode_rounded,
-                                  ),
-                                  SegmentOption(
-                                    value: ThemeMode.dark,
-                                    label: AppText.t(context, 'تاریک', 'Dark'),
-                                    icon: Icons.dark_mode_rounded,
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 18),
-                              _FieldLabel(
-                                text: AppText.t(context, 'رنگ تم', 'Accent Color'),
-                              ),
-                              const SizedBox(height: 10),
-                              Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: AppAccentColor.values.map((accent) {
-                                  final spec = AccentSpec.of(accent);
-                                  final color = isDark
-                                      ? spec.primaryDark
-                                      : spec.primaryLight;
-                                  final selected =
-                                      _prefs.accentColor == accent;
-                                  final label = switch (accent) {
-                                    AppAccentColor.emerald =>
-                                      AppText.t(context, 'زمردی', 'Emerald'),
-                                    AppAccentColor.indigo =>
-                                      AppText.t(context, 'نیلی', 'Indigo'),
-                                    AppAccentColor.amber =>
-                                      AppText.t(context, 'کهربایی', 'Amber'),
-                                    AppAccentColor.rose =>
-                                      AppText.t(context, 'یاقوتی', 'Rose'),
-                                  };
-                                  return Expanded(
-                                    child: Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 4,
-                                      ),
-                                      child: BouncyTap(
-                                        onTap: () => _updateAccentColor(accent),
-                                        child: AnimatedContainer(
-                                          duration: const Duration(
-                                            milliseconds: 240,
-                                          ),
-                                          padding: const EdgeInsets.symmetric(
-                                            vertical: 10,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: selected
-                                                ? color.withValues(alpha: 0.14)
-                                                : palette.surfaceElevated,
-                                            borderRadius:
-                                                BorderRadius.circular(16),
-                                            border: Border.all(
-                                              color: selected
-                                                  ? color
-                                                  : palette.hairline,
-                                              width: selected ? 1.6 : 1,
-                                            ),
-                                          ),
-                                          child: Column(
-                                            children: [
-                                              AnimatedContainer(
-                                                duration: const Duration(
-                                                  milliseconds: 240,
-                                                ),
-                                                width: 26,
-                                                height: 26,
-                                                decoration: BoxDecoration(
-                                                  color: color,
-                                                  shape: BoxShape.circle,
-                                                  boxShadow: selected
-                                                      ? [
-                                                          BoxShadow(
-                                                            color: color
-                                                                .withValues(
-                                                              alpha: 0.45,
-                                                            ),
-                                                            blurRadius: 10,
-                                                          ),
-                                                        ]
-                                                      : null,
-                                                ),
-                                                child: selected
-                                                    ? Icon(
-                                                        Icons.check_rounded,
-                                                        size: 16,
-                                                        color: isDark
-                                                            ? const Color(
-                                                                0xFF041315,
-                                                              )
-                                                            : Colors.white,
-                                                      )
-                                                    : null,
-                                              ),
-                                              const SizedBox(height: 6),
-                                              Text(
-                                                label,
-                                                style: TextStyle(
-                                                  fontSize: 11.5,
-                                                  fontWeight: selected
-                                                      ? FontWeight.w700
-                                                      : FontWeight.w500,
-                                                  color: selected
-                                                      ? color
-                                                      : palette.textSecondary,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  );
-                                }).toList(),
-                              ),
-                            ],
                           ),
-                        ),
-                        const SizedBox(height: 14),
-                        StaggeredEntrance(
-                          index: 1,
-                          child: _SettingsCard(
-                            icon: Icons.translate_rounded,
-                            title: AppText.t(
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            Entrance(
+              index: 1,
+              child: ListSegment(
+                first: false,
+                child: _Field(
+                  label: AppText.t(context, 'حالت نمایش', 'Theme'),
+                  child: ConnectedButtonGroup<ThemeMode>(
+                    selected: _prefs.themeMode,
+                    onChanged: _updateThemeMode,
+                    options: [
+                      ButtonGroupOption(
+                        value: ThemeMode.system,
+                        label: AppText.t(context, 'سیستم', 'System'),
+                        icon: Icons.brightness_auto_rounded,
+                      ),
+                      ButtonGroupOption(
+                        value: ThemeMode.light,
+                        label: AppText.t(context, 'روشن', 'Light'),
+                        icon: Icons.light_mode_rounded,
+                      ),
+                      ButtonGroupOption(
+                        value: ThemeMode.dark,
+                        label: AppText.t(context, 'تاریک', 'Dark'),
+                        icon: Icons.dark_mode_rounded,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 28),
+            SectionLabel(
+              AppText.t(context, 'زبان و واحد پول', 'Language & Currency'),
+            ),
+            Entrance(
+              index: 2,
+              child: ListSegment(
+                last: false,
+                child: _Field(
+                  label: AppText.t(context, 'زبان برنامه', 'App Language'),
+                  child: ConnectedButtonGroup<AppLanguageMode>(
+                    selected: _prefs.languageMode,
+                    onChanged: _updateLanguageMode,
+                    options: [
+                      ButtonGroupOption(
+                        value: AppLanguageMode.system,
+                        label: AppText.t(context, 'سیستم', 'System'),
+                      ),
+                      const ButtonGroupOption(
+                        value: AppLanguageMode.fa,
+                        label: 'فارسی',
+                      ),
+                      const ButtonGroupOption(
+                        value: AppLanguageMode.en,
+                        label: 'English',
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            Entrance(
+              index: 3,
+              child: ListSegment(
+                first: false,
+                last: false,
+                child: _Field(
+                  label: AppText.t(
+                    context,
+                    'واحد پول پیش‌فرض',
+                    'Default Currency',
+                  ),
+                  child: ConnectedButtonGroup<Currency>(
+                    selected: _prefs.defaultCurrency,
+                    onChanged: _updateDefaultCurrency,
+                    options: [
+                      ButtonGroupOption(
+                        value: Currency.toman,
+                        label: AppText.t(context, 'تومان', 'Toman'),
+                      ),
+                      ButtonGroupOption(
+                        value: Currency.rial,
+                        label: AppText.t(context, 'ریال', 'Rial'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            Entrance(
+              index: 4,
+              child: ListSegment(
+                first: false,
+                onTap: (_) => _updateUsePersianDigits(!_prefs.usePersianDigits),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            AppText.t(
                               context,
-                              'زبان و واحد پول',
-                              'Language & Currency',
+                              'نمایش اعداد فارسی (۱۲۳)',
+                              'Persian Numerals (۱۲۳)',
                             ),
+                            style: text.titleMedium,
+                          ),
+                          Text(
+                            AppText.t(
+                              context,
+                              'در حالت فارسی اعداد با ارقام فارسی نمایش داده می‌شوند',
+                              'Render digits in Persian format when Persian is active',
+                            ),
+                            style: muted,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Switch(
+                      value: _prefs.usePersianDigits,
+                      onChanged: _updateUsePersianDigits,
+                      thumbIcon: WidgetStateProperty.resolveWith(
+                        (states) => Icon(
+                          states.contains(WidgetState.selected)
+                              ? Icons.check_rounded
+                              : Icons.close_rounded,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 28),
+            SectionLabel(
+              AppText.t(context, 'پشتیبان‌گیری و بازیابی', 'Backup & Restore'),
+            ),
+            Entrance(
+              index: 5,
+              child: _BackupTile(
+                first: true,
+                icon: Icons.download_rounded,
+                shape: MaterialShapes.cookie9Sided,
+                color: ledger.creditContainer,
+                onColor: ledger.onCreditContainer,
+                title: AppText.t(
+                  context,
+                  'خروجی گرفتن (Backup)',
+                  'Export Backup',
+                ),
+                subtitle: AppText.t(
+                  context,
+                  'ذخیره فایل دیتابیس در حافظه دستگاه',
+                  'Save your database file to this device',
+                ),
+                onTap: _isBusy ? null : _exportData,
+              ),
+            ),
+            Entrance(
+              index: 6,
+              child: _BackupTile(
+                first: false,
+                icon: Icons.upload_rounded,
+                shape: MaterialShapes.clover4Leaf,
+                color: scheme.tertiaryContainer,
+                onColor: scheme.onTertiaryContainer,
+                title: AppText.t(context, 'بازیابی (Restore)', 'Import Backup'),
+                subtitle: AppText.t(
+                  context,
+                  'بازگردانی اطلاعات از فایل پشتیبان (.db)',
+                  'Restore data instantly from a .db backup',
+                ),
+                onTap: _isBusy ? null : _importData,
+              ),
+            ),
+            if (_isBusy)
+              const Padding(
+                padding: EdgeInsets.only(top: 16),
+                child: Center(child: LoadingIndicator.contained()),
+              ),
+            const SizedBox(height: 28),
+            Entrance(
+              index: 7,
+              child: ListSegment(
+                color: scheme.primaryContainer,
+                padding: const EdgeInsets.all(20),
+                child: Row(
+                  children: [
+                    MorphShape(
+                      shape: MaterialShapes.cookie12Sided,
+                      color: scheme.surface,
+                      size: 64,
+                      child: Image.asset('assets/app_icon.png', width: 36),
+                    ),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            AppText.t(context, 'حسابک، نسخه ۳', 'Hesabak 3.0'),
+                            style: text.titleMediumEmphasized?.copyWith(
+                              color: scheme.onPrimaryContainer,
+                            ),
+                          ),
+                          Text(
+                            AppText.t(
+                              context,
+                              'کاملاً آفلاین. داده‌های شما فقط روی دستگاه خودتان می‌ماند.',
+                              'Fully offline. Your data stays on your device.',
+                            ),
+                            style: text.bodyMedium?.copyWith(
+                              color: scheme.onPrimaryContainer,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _accentLabel(AppAccentColor accent) => switch (accent) {
+    AppAccentColor.dynamic => AppText.t(context, 'پویا', 'Dynamic'),
+    AppAccentColor.emerald => AppText.t(context, 'زمردی', 'Emerald'),
+    AppAccentColor.indigo => AppText.t(context, 'نیلی', 'Indigo'),
+    AppAccentColor.amber => AppText.t(context, 'کهربایی', 'Amber'),
+    AppAccentColor.rose => AppText.t(context, 'یاقوتی', 'Rose'),
+  };
+}
+
+class _Field extends StatelessWidget {
+  const _Field({required this.label, required this.child});
+
+  final String label;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Text(label, style: Theme.of(context).textTheme.titleMedium),
+        ),
+        const SizedBox(height: 12),
+        child,
+      ],
+    );
+  }
+}
+
+/// Palette preview: three tones of the accent, cut to a circle that turns into
+/// a cookie when selected.
+class _AccentSwatch extends StatelessWidget {
+  const _AccentSwatch({
+    required this.label,
+    required this.seed,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final Color seed;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final tones = AppTheme.tones(seed, theme.brightness);
+    return Semantics(
+      button: true,
+      selected: selected,
+      inMutuallyExclusiveGroup: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Column(
+          children: [
+            SpringValue(
+              value: selected ? 1 : 0,
+              spring: Springs.expressiveDefaultSpatial,
+              builder: (context, t, _) => Transform.scale(
+                scale: 0.88 + 0.12 * t,
+                child: SizedBox.square(
+                  dimension: 58,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      Positioned.fill(
+                        child: ClipPath(
+                          clipper: ShapeBorderClipper(
+                            shape: ShapeBorder.lerp(
+                              MaterialShapeBorder(shape: MaterialShapes.circle),
+                              MaterialShapeBorder(
+                                shape: MaterialShapes.cookie9Sided,
+                              ),
+                              t,
+                            )!,
+                          ),
+                          child: Column(
                             children: [
-                              _FieldLabel(
-                                text: AppText.t(
-                                  context,
-                                  'زبان برنامه',
-                                  'App Language',
+                              Expanded(
+                                child: ColoredBox(
+                                  color: tones.primary,
+                                  child: const SizedBox.expand(),
                                 ),
                               ),
-                              const SizedBox(height: 8),
-                              AnimatedSegmentedControl<AppLanguageMode>(
-                                selected: _prefs.languageMode,
-                                onChanged: _updateLanguageMode,
-                                options: [
-                                  SegmentOption(
-                                    value: AppLanguageMode.system,
-                                    label: AppText.t(context, 'سیستم', 'System'),
-                                  ),
-                                  const SegmentOption(
-                                    value: AppLanguageMode.fa,
-                                    label: 'فارسی',
-                                  ),
-                                  const SegmentOption(
-                                    value: AppLanguageMode.en,
-                                    label: 'English',
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 18),
-                              _FieldLabel(
-                                text: AppText.t(
-                                  context,
-                                  'واحد پول پیش‌فرض',
-                                  'Default Currency',
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              AnimatedSegmentedControl<Currency>(
-                                selected: _prefs.defaultCurrency,
-                                onChanged: _updateDefaultCurrency,
-                                options: [
-                                  SegmentOption(
-                                    value: Currency.toman,
-                                    label: AppText.t(context, 'تومان', 'Toman'),
-                                  ),
-                                  SegmentOption(
-                                    value: Currency.rial,
-                                    label: AppText.t(context, 'ریال', 'Rial'),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 14),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 8,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: palette.surfaceElevated,
-                                  borderRadius: BorderRadius.circular(16),
-                                  border: Border.all(color: palette.hairline),
-                                ),
+                              Expanded(
                                 child: Row(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
                                   children: [
                                     Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            AppText.t(
-                                              context,
-                                              'نمایش اعداد فارسی (۱۲۳)',
-                                              'Persian Numerals (۱۲۳)',
-                                            ),
-                                            style: TextStyle(
-                                              fontSize: 13.5,
-                                              fontWeight: FontWeight.w600,
-                                              color: palette.textPrimary,
-                                            ),
-                                          ),
-                                          Text(
-                                            AppText.t(
-                                              context,
-                                              'در حالت فارسی اعداد با ارقام فارسی نمایش داده می‌شوند',
-                                              'Render digits in Persian format when Persian is active',
-                                            ),
-                                            style: TextStyle(
-                                              fontSize: 11.5,
-                                              color: palette.textSecondary,
-                                            ),
-                                          ),
-                                        ],
+                                      child: ColoredBox(
+                                        color: tones.primaryContainer,
                                       ),
                                     ),
-                                    Switch.adaptive(
-                                      value: _prefs.usePersianDigits,
-                                      activeTrackColor: palette.accent,
-                                      onChanged: _updateUsePersianDigits,
+                                    Expanded(
+                                      child: ColoredBox(color: tones.tertiary),
                                     ),
                                   ],
                                 ),
@@ -538,284 +651,103 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             ],
                           ),
                         ),
-                        const SizedBox(height: 14),
-                        StaggeredEntrance(
-                          index: 2,
-                          child: _SettingsCard(
-                            icon: Icons.cloud_done_rounded,
-                            title: AppText.t(
-                              context,
-                              'پشتیبان‌گیری و بازیابی',
-                              'Backup & Restore',
-                            ),
-                            children: [
-                              _ActionTile(
-                                icon: Icons.download_rounded,
-                                iconColor: palette.credit,
-                                title: AppText.t(
-                                  context,
-                                  'خروجی گرفتن (Backup)',
-                                  'Export Backup',
-                                ),
-                                subtitle: AppText.t(
-                                  context,
-                                  'ذخیره فایل دیتابیس در حافظه دستگاه',
-                                  'Save your encrypted-local database file',
-                                ),
-                                enabled: !_isBusy,
-                                onTap: _exportData,
-                              ),
-                              const SizedBox(height: 10),
-                              _ActionTile(
-                                icon: Icons.upload_rounded,
-                                iconColor: palette.event,
-                                title: AppText.t(
-                                  context,
-                                  'بازیابی (Restore)',
-                                  'Import Backup',
-                                ),
-                                subtitle: AppText.t(
-                                  context,
-                                  'بازگردانی اطلاعات از فایل پشتیبان (.db)',
-                                  'Restore data instantly from a .db backup',
-                                ),
-                                enabled: !_isBusy,
-                                onTap: _importData,
-                              ),
-                              if (_isBusy) ...[
-                                const SizedBox(height: 14),
-                                const Center(
-                                  child: SizedBox(
-                                    width: 24,
-                                    height: 24,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2.6,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ],
+                      ),
+                      Transform.scale(
+                        scale: t < 0 ? 0 : t,
+                        child: Container(
+                          width: 28,
+                          height: 28,
+                          decoration: BoxDecoration(
+                            color: tones.surface,
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(
+                            Icons.check_rounded,
+                            size: 18,
+                            color: tones.primary,
                           ),
                         ),
-                        const SizedBox(height: 14),
-                        StaggeredEntrance(
-                          index: 3,
-                          child: Container(
-                            padding: const EdgeInsets.all(18),
-                            decoration: BoxDecoration(
-                              color: palette.surface,
-                              borderRadius: BorderRadius.circular(24),
-                              border: Border.all(color: palette.hairline),
-                            ),
-                            child: Row(
-                              children: [
-                                Container(
-                                  width: 50,
-                                  height: 50,
-                                  padding: const EdgeInsets.all(6),
-                                  decoration: BoxDecoration(
-                                    color: palette.surfaceElevated,
-                                    borderRadius: BorderRadius.circular(16),
-                                    border: Border.all(color: palette.hairline),
-                                  ),
-                                  child: Image.asset('assets/app_icon.png'),
-                                ),
-                                const SizedBox(width: 14),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        AppText.t(
-                                          context,
-                                          'حسابک • نسخه 2.0',
-                                          'Hesabak • v2.0',
-                                        ),
-                                        style: TextStyle(
-                                          fontSize: 15,
-                                          fontWeight: FontWeight.w800,
-                                          color: palette.textPrimary,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 2),
-                                      Text(
-                                        AppText.t(
-                                          context,
-                                          '۱۰۰٪ آفلاین • داده‌های شما فقط روی دستگاه شما ذخیره می‌شوند',
-                                          '100% Offline • Your data stays privately on your device',
-                                        ),
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          color: palette.textSecondary,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: selected
+                  ? theme.textTheme.labelMediumEmphasized
+                  : theme.textTheme.labelMedium?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+            ),
+          ],
         ),
       ),
     );
   }
 }
 
-class _SettingsCard extends StatelessWidget {
-  final IconData icon;
-  final String title;
-  final List<Widget> children;
-
-  const _SettingsCard({
+class _BackupTile extends StatelessWidget {
+  const _BackupTile({
+    required this.first,
     required this.icon,
-    required this.title,
-    required this.children,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = HesabakPalette.of(context);
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: palette.surface,
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: palette.hairline),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
-            blurRadius: 18,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: palette.accent.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(icon, size: 18, color: palette.accent),
-              ),
-              const SizedBox(width: 10),
-              Text(
-                title,
-                style: TextStyle(
-                  fontSize: 15.5,
-                  fontWeight: FontWeight.w800,
-                  color: palette.textPrimary,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          ...children,
-        ],
-      ),
-    );
-  }
-}
-
-class _FieldLabel extends StatelessWidget {
-  final String text;
-  const _FieldLabel({required this.text});
-
-  @override
-  Widget build(BuildContext context) {
-    return Text(
-      text,
-      style: TextStyle(
-        fontSize: 12.5,
-        fontWeight: FontWeight.w600,
-        color: HesabakPalette.of(context).textSecondary,
-      ),
-    );
-  }
-}
-
-class _ActionTile extends StatelessWidget {
-  final IconData icon;
-  final Color iconColor;
-  final String title;
-  final String subtitle;
-  final bool enabled;
-  final VoidCallback onTap;
-
-  const _ActionTile({
-    required this.icon,
-    required this.iconColor,
+    required this.shape,
+    required this.color,
+    required this.onColor,
     required this.title,
     required this.subtitle,
-    required this.enabled,
     required this.onTap,
   });
 
+  final bool first;
+  final IconData icon;
+  final RoundedPolygon shape;
+  final Color color;
+  final Color onColor;
+  final String title;
+  final String subtitle;
+  final VoidCallback? onTap;
+
   @override
   Widget build(BuildContext context) {
-    final palette = HesabakPalette.of(context);
-    return BouncyTap(
-      onTap: enabled ? onTap : null,
-      child: Opacity(
-        opacity: enabled ? 1.0 : 0.5,
-        child: Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: palette.surfaceElevated,
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: palette.hairline),
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  color: iconColor.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Icon(icon, color: iconColor, size: 20),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: palette.textPrimary,
-                      ),
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    return AnimatedOpacity(
+      duration: const Duration(milliseconds: 200),
+      opacity: onTap == null ? 0.5 : 1,
+      child: ListSegment(
+        first: first,
+        last: !first,
+        onTap: onTap == null ? null : (_) => onTap!(),
+        child: Row(
+          children: [
+            ShapeIcon(
+              icon: icon,
+              shape: shape,
+              color: color,
+              onColor: onColor,
+              size: 52,
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: text.titleMedium),
+                  Text(
+                    subtitle,
+                    style: text.bodyMedium?.copyWith(
+                      color: scheme.onSurfaceVariant,
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: palette.textSecondary,
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-              Icon(
-                Icons.chevron_right_rounded,
-                color: palette.textMuted,
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );

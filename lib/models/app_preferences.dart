@@ -3,7 +3,8 @@ import 'transaction.dart';
 
 enum AppLanguageMode { system, en, fa }
 
-enum AppAccentColor { emerald, indigo, amber, rose }
+/// [dynamic] follows the Material You wallpaper color where Android provides one.
+enum AppAccentColor { emerald, indigo, amber, rose, dynamic }
 
 class AppPreferences {
   final ThemeMode themeMode;
