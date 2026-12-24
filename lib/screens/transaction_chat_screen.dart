@@ -12,8 +12,10 @@ import '../utils/statement_formatter.dart';
 import '../widgets/balance_visuals.dart';
 import '../widgets/button_group.dart';
 import '../widgets/celebration.dart';
+import '../widgets/date_picker.dart';
 import '../widgets/segmented_list.dart';
 import '../widgets/shapes.dart';
+import 'transaction_editor_sheet.dart';
 
 class TransactionChatScreen extends StatefulWidget {
   final Contact contact;
@@ -34,6 +36,8 @@ class _TransactionChatScreenState extends State<TransactionChatScreen> {
   final TextEditingController _descriptionController = TextEditingController();
   final TextEditingController _searchController = TextEditingController();
   final ScrollController _messagesScrollController = ScrollController();
+  final FocusNode _amountFocus = FocusNode();
+  final FocusNode _noteFocus = FocusNode();
 
   TransactionType _selectedType = TransactionType.debt;
   Currency _selectedCurrency = Currency.toman;
@@ -48,8 +52,7 @@ class _TransactionChatScreenState extends State<TransactionChatScreen> {
   int _celebrationCount = 0;
   int _sendCount = 0;
 
-  /// Last non-zero balance, shown while the settle card animates away.
-  double _settleBalance = 0;
+  double _keyboardInset = 0;
 
   /// Entries added while this screen is open. They spring in from the
   /// composer instead of using the list entrance.
@@ -60,13 +63,44 @@ class _TransactionChatScreenState extends State<TransactionChatScreen> {
     super.initState();
     _usePersianDigits = widget.usePersianDigits;
     _amountController.addListener(_updateAmountInWords);
+    _descriptionController.addListener(_rebuildComposer);
+    _amountFocus.addListener(_rebuildComposer);
+    _noteFocus.addListener(_rebuildComposer);
     _loadDefaultCurrency();
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Android's back gesture hides the keyboard but keeps the focus, which
+    // would leave the composer expanded with nothing to type into.
+    final inset = MediaQuery.viewInsetsOf(context).bottom;
+    if (inset == 0 && _keyboardInset > 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _amountFocus.unfocus();
+        _noteFocus.unfocus();
+      });
+    }
+    _keyboardInset = inset;
+  }
+
+  void _rebuildComposer() => setState(() {});
+
+  /// The composer is one slim row until there is something being entered.
+  bool get _composerExpanded =>
+      _amountFocus.hasFocus ||
+      _noteFocus.hasFocus ||
+      _amountController.text.isNotEmpty ||
+      _descriptionController.text.isNotEmpty ||
+      _customDate != null;
+
+  @override
   void dispose() {
     _amountController.removeListener(_updateAmountInWords);
+    _descriptionController.removeListener(_rebuildComposer);
     _amountController.dispose();
+    _amountFocus.dispose();
+    _noteFocus.dispose();
     _descriptionController.dispose();
     _searchController.dispose();
     _messagesScrollController.dispose();
@@ -154,7 +188,11 @@ class _TransactionChatScreenState extends State<TransactionChatScreen> {
     ).replaceAll(',', '');
     final current = int.tryParse(raw) ?? 0;
     final next = current + delta;
-    final formatted = PersianUtils.formatWithCommas(next.toString());
+    if (next.toString().length > CurrencyTextInputFormatter.maxDigits) return;
+    final grouped = PersianUtils.formatWithCommas(next.toString());
+    final formatted = _faDigits
+        ? PersianUtils.toPersianDigits(grouped)
+        : grouped;
     _amountController.value = TextEditingValue(
       text: formatted,
       selection: TextSelection.collapsed(offset: formatted.length),
@@ -162,24 +200,14 @@ class _TransactionChatScreenState extends State<TransactionChatScreen> {
   }
 
   Future<void> _pickCustomDate() async {
-    final now = DateTime.now();
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _customDate ?? now,
-      firstDate: DateTime(2015),
-      lastDate: now.add(const Duration(days: 365)),
+    final picked = await pickEntryDate(
+      context,
+      initial: _customDate ?? DateTime.now(),
+      persianDigits: _faDigits,
     );
     if (picked == null || !mounted) return;
     HapticFeedback.selectionClick();
-    setState(() {
-      _customDate = DateTime(
-        picked.year,
-        picked.month,
-        picked.day,
-        now.hour,
-        now.minute,
-      );
-    });
+    setState(() => _customDate = picked);
   }
 
   Future<void> _addTransaction() async {
@@ -456,17 +484,17 @@ class _TransactionChatScreenState extends State<TransactionChatScreen> {
                       shape: style.shape,
                       color: style.color,
                       onColor: style.onColor,
-                      size: 76,
+                      size: 52,
                       turns: (1 - t) * -0.4,
                     ),
                   ),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 8),
                 if (!isEvent) ...[
                   Text(
                     '${_formatAmount(transaction.amountInCurrency(_defaultCurrency))} ${_currencyLabel()}',
                     textAlign: TextAlign.center,
-                    style: text.headlineMediumEmphasized?.copyWith(
+                    style: text.headlineSmallEmphasized?.copyWith(
                       color: style.color,
                       fontWeight: FontWeight.w800,
                     ),
@@ -490,7 +518,7 @@ class _TransactionChatScreenState extends State<TransactionChatScreen> {
                   textAlign: TextAlign.center,
                   style: text.bodySmall?.copyWith(color: muted),
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 14),
                 Entrance(
                   index: 1,
                   offset: 28,
@@ -566,7 +594,7 @@ class _TransactionChatScreenState extends State<TransactionChatScreen> {
                     ),
                   ),
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 14),
                 Entrance(
                   index: 3,
                   offset: 28,
@@ -667,195 +695,17 @@ class _TransactionChatScreenState extends State<TransactionChatScreen> {
   }
 
   Future<void> _editTransaction(FinancialTransaction transaction) async {
-    if (transaction.type == TransactionType.event) {
-      await _editEventTransaction(transaction);
-      return;
-    }
-
-    final scheme = Theme.of(context).colorScheme;
-    final text = Theme.of(context).textTheme;
-    final debtStyle = _TypeStyle.of(context, TransactionType.debt);
-    final creditStyle = _TypeStyle.of(context, TransactionType.credit);
-    final TextEditingController amountController = TextEditingController();
-    final TextEditingController descriptionController = TextEditingController(
-      text: transaction.description ?? '',
+    final updated = await showTransactionEditorSheet(
+      context,
+      transaction: transaction,
+      currency: _defaultCurrency,
+      persianDigits: _faDigits,
+      typeOptions: [
+        _TypeStyle.of(context, TransactionType.debt).option,
+        _TypeStyle.of(context, TransactionType.credit).option,
+      ],
     );
-
-    Currency editCurrency = _defaultCurrency;
-    TransactionType editType = transaction.type;
-    DateTime editDate = transaction.dateTime;
-    final double initialAmount = transaction.amountInCurrency(editCurrency);
-    amountController.text = PersianUtils.formatAmount(initialAmount);
-    String amountInWords = '';
-
-    void updateWords() {
-      final raw = PersianUtils.toEnglishDigits(
-        amountController.text,
-      ).replaceAll(',', '');
-      final int? value = int.tryParse(raw);
-      if (value == null) {
-        amountInWords = '';
-        return;
-      }
-      final words = AppText.isFa(context)
-          ? PersianUtils.numberToWords(value)
-          : PersianUtils.numberToWordsEn(value);
-      amountInWords = '$words ${_currencyLabel(editCurrency)}';
-    }
-
-    updateWords();
-
-    final result = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => Directionality(
-        textDirection: AppText.direction(context),
-        child: StatefulBuilder(
-          builder: (context, setDialogState) {
-            return AlertDialog(
-              title: Text(
-                AppText.t(context, 'ویرایش تراکنش', 'Edit Transaction'),
-              ),
-              content: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    ConnectedButtonGroup<TransactionType>(
-                      selected: editType,
-                      onChanged: (v) => setDialogState(() => editType = v),
-                      options: [debtStyle.option, creditStyle.option],
-                    ),
-                    const SizedBox(height: 12),
-                    if (amountInWords.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: Text(
-                          amountInWords,
-                          style: text.bodyMediumEmphasized?.copyWith(
-                            color: scheme.primary,
-                          ),
-                        ),
-                      ),
-                    TextField(
-                      controller: amountController,
-                      keyboardType: TextInputType.number,
-                      inputFormatters: [CurrencyTextInputFormatter()],
-                      onChanged: (_) => setDialogState(updateWords),
-                      decoration: InputDecoration(
-                        hintText: AppText.t(context, 'مبلغ', 'Amount'),
-                        suffixIcon: TextButton(
-                          onPressed: () {
-                            setDialogState(() {
-                              editCurrency = editCurrency == Currency.toman
-                                  ? Currency.rial
-                                  : Currency.toman;
-                              updateWords();
-                            });
-                          },
-                          child: Text(_currencyLabel(editCurrency)),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: descriptionController,
-                      decoration: InputDecoration(
-                        hintText: AppText.t(
-                          context,
-                          'توضیحات اختیاری...',
-                          'Optional description...',
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    FilledButton.tonalIcon(
-                      onPressed: () async {
-                        final picked = await showDatePicker(
-                          context: context,
-                          initialDate: editDate,
-                          firstDate: DateTime(2015),
-                          lastDate: DateTime.now().add(
-                            const Duration(days: 365),
-                          ),
-                        );
-                        if (picked != null) {
-                          setDialogState(() {
-                            editDate = DateTime(
-                              picked.year,
-                              picked.month,
-                              picked.day,
-                              editDate.hour,
-                              editDate.minute,
-                            );
-                          });
-                        }
-                      },
-                      icon: const Icon(Icons.calendar_today_rounded),
-                      label: Text(
-                        PersianUtils.formatCompactDate(
-                          editDate,
-                          isFa: AppText.isFa(context),
-                          persianDigits: _faDigits,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(dialogContext, false),
-                  child: Text(AppText.t(context, 'انصراف', 'Cancel')),
-                ),
-                FilledButton(
-                  onPressed: () => Navigator.pop(dialogContext, true),
-                  child: Text(AppText.t(context, 'ذخیره', 'Save')),
-                ),
-              ],
-            );
-          },
-        ),
-      ),
-    );
-
-    if (result != true) return;
-
-    final String raw = PersianUtils.toEnglishDigits(
-      amountController.text,
-    ).replaceAll(',', '');
-    final double? enteredAmount = double.tryParse(raw);
-    if (enteredAmount == null || enteredAmount <= 0) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            AppText.t(
-              context,
-              'لطفاً مبلغ معتبری وارد کنید',
-              'Please enter a valid amount',
-            ),
-          ),
-        ),
-      );
-      return;
-    }
-
-    final convertedAmount = convertCurrencyAmount(
-      enteredAmount,
-      editCurrency,
-      Currency.rial,
-    );
-
-    final updated = transaction.copyWith(
-      amount: convertedAmount,
-      currency: Currency.rial,
-      type: editType,
-      description: descriptionController.text.trim().isEmpty
-          ? null
-          : descriptionController.text.trim(),
-      clearDescription: descriptionController.text.trim().isEmpty,
-      dateTime: editDate,
-    );
+    if (updated == null) return;
 
     await DatabaseHelper.instance.updateTransaction(updated, widget.contact.id);
     if (!mounted) return;
@@ -870,73 +720,12 @@ class _TransactionChatScreenState extends State<TransactionChatScreen> {
     });
   }
 
-  Future<void> _editEventTransaction(FinancialTransaction transaction) async {
-    final TextEditingController descriptionController = TextEditingController(
-      text: transaction.description ?? '',
-    );
-
-    final result = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => Directionality(
-        textDirection: AppText.direction(context),
-        child: AlertDialog(
-          title: Text(AppText.t(context, 'ویرایش رویداد', 'Edit Event')),
-          content: TextField(
-            controller: descriptionController,
-            autofocus: true,
-            decoration: InputDecoration(
-              hintText: AppText.t(context, 'متن رویداد...', 'Event text...'),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext, false),
-              child: Text(AppText.t(context, 'انصراف', 'Cancel')),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(dialogContext, true),
-              child: Text(AppText.t(context, 'ذخیره', 'Save')),
-            ),
-          ],
-        ),
-      ),
-    );
-
-    if (result != true) return;
-    final text = descriptionController.text.trim();
-    if (text.isEmpty) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            AppText.t(
-              context,
-              'لطفاً متن رویداد را وارد کنید',
-              'Please enter event text',
-            ),
-          ),
-        ),
-      );
-      return;
-    }
-
-    final updated = transaction.copyWith(description: text);
-    await DatabaseHelper.instance.updateTransaction(updated, widget.contact.id);
-    if (!mounted) return;
-    setState(() {
-      final index = widget.contact.transactions.indexWhere(
-        (t) => t.id == transaction.id,
-      );
-      if (index != -1) {
-        widget.contact.transactions[index] = updated;
-      }
-    });
-  }
-
   List<dynamic> _getGroupedItems() {
     final List<dynamic> items = [];
     String? previousDate;
     final q = _searchQuery.trim().toLowerCase();
+    // Amounts match however the digits are typed: ۲۵۰, 250 or 250,000.
+    final amountQuery = PersianUtils.toEnglishDigits(q).replaceAll(',', '');
 
     final filtered =
         widget.contact.transactions.where((t) {
@@ -945,9 +734,10 @@ class _TransactionChatScreenState extends State<TransactionChatScreen> {
             final descMatch = (t.description ?? '').toLowerCase().contains(q);
             final amtMatch =
                 t.type != TransactionType.event &&
-                _formatAmount(
+                amountQuery.isNotEmpty &&
+                PersianUtils.formatAmount(
                   t.amountInCurrency(_defaultCurrency),
-                ).toLowerCase().contains(q);
+                ).replaceAll(',', '').contains(amountQuery);
             if (!descMatch && !amtMatch) return false;
           }
           return true;
@@ -989,17 +779,15 @@ class _TransactionChatScreenState extends State<TransactionChatScreen> {
     final text = Theme.of(context).textTheme;
     final ledger = LedgerColors.of(context);
     final balance = widget.contact.totalBalanceIn(_defaultCurrency);
-    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
-    if (balance != 0) _settleBalance = balance;
-    final balanceStyle = text.bodyMediumEmphasized?.copyWith(
+    final balanceStyle = text.bodySmallEmphasized?.copyWith(
       color: balance == 0
           ? scheme.onSurfaceVariant
           : (balance > 0 ? ledger.credit : ledger.debt),
     );
 
-    return Scaffold(
+    final scaffold = Scaffold(
       appBar: AppBar(
-        toolbarHeight: 72,
+        toolbarHeight: 56,
         titleSpacing: 0,
         title: Row(
           children: [
@@ -1007,9 +795,9 @@ class _TransactionChatScreenState extends State<TransactionChatScreen> {
               contactId: widget.contact.id,
               initials: widget.contact.avatarInitials,
               colorIndex: widget.contact.colorIndex,
-              size: 48,
+              size: 36,
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: 10),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1045,29 +833,39 @@ class _TransactionChatScreenState extends State<TransactionChatScreen> {
           ],
         ),
         actions: [
-          IconButton(
-            isSelected: _isSearching,
-            onPressed: () {
-              HapticFeedback.selectionClick();
-              setState(() {
-                _isSearching = !_isSearching;
-                if (!_isSearching) {
-                  _searchController.clear();
-                  _searchQuery = '';
-                  _typeFilter = null;
-                }
-              });
-            },
-            icon: const Icon(Icons.search_rounded),
-            selectedIcon: const Icon(Icons.close_rounded),
-            tooltip: AppText.t(context, 'جستجو', 'Search'),
+          if (balance != 0)
+            FilledButton(
+              style: FilledButton.styleFrom(
+                sizeVariant: ButtonSizeVariant.xSmall,
+                backgroundColor: balance > 0
+                    ? ledger.creditContainer
+                    : ledger.debtContainer,
+                foregroundColor: balance > 0
+                    ? ledger.onCreditContainer
+                    : ledger.onDebtContainer,
+              ),
+              onPressed: _quickSettle,
+              child: Text(AppText.t(context, 'تسویه سریع', 'Settle')),
+            ),
+          MenuAnchor(
+            menuChildren: [
+              MenuItemButton(
+                leadingIcon: const Icon(Icons.search_rounded),
+                onPressed: () => setState(() => _isSearching = true),
+                child: Text(AppText.t(context, 'جستجو', 'Search')),
+              ),
+              MenuItemButton(
+                leadingIcon: const Icon(Icons.content_copy_rounded),
+                onPressed: _copyStatement,
+                child: Text(AppText.t(context, 'کپی گزارش', 'Copy Statement')),
+              ),
+            ],
+            builder: (context, menu, _) => IconButton(
+              onPressed: () => menu.isOpen ? menu.close() : menu.open(),
+              icon: const Icon(Icons.more_vert_rounded),
+              tooltip: AppText.t(context, 'گزینه‌ها', 'Options'),
+            ),
           ),
-          IconButton(
-            onPressed: _copyStatement,
-            icon: const Icon(Icons.content_copy_rounded),
-            tooltip: AppText.t(context, 'کپی گزارش', 'Copy Statement'),
-          ),
-          const SizedBox(width: 8),
         ],
       ),
       body: Stack(
@@ -1078,10 +876,6 @@ class _TransactionChatScreenState extends State<TransactionChatScreen> {
               child: Column(
                 children: [
                   SpringReveal(visible: _isSearching, child: _buildSearch()),
-                  SpringReveal(
-                    visible: balance != 0 && !keyboardOpen,
-                    child: _buildSettleCard(_settleBalance),
-                  ),
                   Expanded(
                     // With the keyboard open on a short phone the composer
                     // can be taller than what is left, so it scrolls.
@@ -1089,15 +883,17 @@ class _TransactionChatScreenState extends State<TransactionChatScreen> {
                       builder: (context, constraints) => Column(
                         children: [
                           Expanded(child: _buildTimeline()),
-                          ConstrainedBox(
-                            constraints: BoxConstraints(
-                              maxHeight: constraints.maxHeight,
+                          // Results need the room more than a new entry does.
+                          if (!_isSearching)
+                            ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxHeight: constraints.maxHeight,
+                              ),
+                              child: SingleChildScrollView(
+                                reverse: true,
+                                child: _buildComposer(),
+                              ),
                             ),
-                            child: SingleChildScrollView(
-                              reverse: true,
-                              child: _buildComposer(),
-                            ),
-                          ),
                         ],
                       ),
                     ),
@@ -1110,15 +906,34 @@ class _TransactionChatScreenState extends State<TransactionChatScreen> {
         ],
       ),
     );
+
+    return PopScope(
+      canPop: !_isSearching,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _closeSearch();
+      },
+      child: scaffold,
+    );
+  }
+
+  void _closeSearch() {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _isSearching = false;
+      _searchController.clear();
+      _searchQuery = '';
+      _typeFilter = null;
+    });
   }
 
   Widget _buildSearch() {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+      padding: const EdgeInsets.fromLTRB(12, 2, 12, 6),
       child: Column(
         children: [
           TextField(
             controller: _searchController,
+            autofocus: true,
             onChanged: (v) => setState(() => _searchQuery = v),
             decoration: InputDecoration(
               hintText: AppText.t(
@@ -1127,14 +942,21 @@ class _TransactionChatScreenState extends State<TransactionChatScreen> {
                 'Search descriptions or amounts...',
               ),
               prefixIcon: const Padding(
-                padding: EdgeInsetsDirectional.only(start: 18, end: 12),
-                child: Icon(Icons.search_rounded),
+                padding: EdgeInsetsDirectional.only(start: 14, end: 8),
+                child: Icon(Icons.search_rounded, size: 20),
+              ),
+              prefixIconConstraints: const BoxConstraints(minHeight: 40),
+              suffixIconConstraints: const BoxConstraints(maxHeight: 40),
+              suffixIcon: IconButton(
+                onPressed: _closeSearch,
+                icon: const Icon(Icons.close_rounded),
+                tooltip: AppText.t(context, 'بستن جستجو', 'Close search'),
               ),
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           ConnectedButtonGroup<TransactionType?>(
-            height: 40,
+            height: 34,
             selected: _typeFilter,
             onChanged: (v) => setState(() => _typeFilter = v),
             options: [
@@ -1147,60 +969,6 @@ class _TransactionChatScreenState extends State<TransactionChatScreen> {
             ],
           ),
         ],
-      ),
-    );
-  }
-
-  Widget _buildSettleCard(double balance) {
-    final text = Theme.of(context).textTheme;
-    final ledger = LedgerColors.of(context);
-    final name = widget.contact.name;
-    final owed = balance > 0;
-    final container = owed ? ledger.creditContainer : ledger.debtContainer;
-    final onContainer = owed
-        ? ledger.onCreditContainer
-        : ledger.onDebtContainer;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 300),
-        padding: const EdgeInsetsDirectional.fromSTEB(20, 10, 10, 10),
-        decoration: BoxDecoration(
-          color: container,
-          borderRadius: BorderRadius.circular(28),
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                owed
-                    ? AppText.t(
-                        context,
-                        '$name به شما بدهکار است',
-                        '$name owes you',
-                      )
-                    : AppText.t(
-                        context,
-                        'شما به $name بدهکارید',
-                        'You owe $name',
-                      ),
-                style: text.titleSmallEmphasized?.copyWith(color: onContainer),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            const SizedBox(width: 8),
-            FilledButton.icon(
-              style: FilledButton.styleFrom(
-                backgroundColor: owed ? ledger.credit : ledger.debt,
-                foregroundColor: owed ? ledger.onCredit : ledger.onDebt,
-              ),
-              onPressed: _quickSettle,
-              icon: const Icon(Icons.done_all_rounded),
-              label: Text(AppText.t(context, 'تسویه سریع', 'Settle')),
-            ),
-          ],
-        ),
       ),
     );
   }
@@ -1243,7 +1011,8 @@ class _TransactionChatScreenState extends State<TransactionChatScreen> {
       controller: _messagesScrollController,
       reverse: true,
       physics: const BouncingScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       itemCount: items.length,
       // Keeps settled bubbles still when a new entry shifts every index.
       findChildIndexCallback: (key) {
@@ -1259,10 +1028,10 @@ class _TransactionChatScreenState extends State<TransactionChatScreen> {
           return Center(
             key: key,
             child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 14),
+              padding: const EdgeInsets.symmetric(vertical: 8),
               child: Text(
                 item as String,
-                style: text.labelLargeEmphasized?.copyWith(
+                style: text.labelMediumEmphasized?.copyWith(
                   color: scheme.onSurfaceVariant,
                 ),
               ),
@@ -1317,193 +1086,354 @@ class _TransactionChatScreenState extends State<TransactionChatScreen> {
     );
   }
 
+  void _selectType(TransactionType type) {
+    final hadFocus = _amountFocus.hasFocus || _noteFocus.hasFocus;
+    setState(() => _selectedType = type);
+    if (hadFocus) {
+      // Events have no amount, so keep the keyboard on a visible field.
+      (type == TransactionType.event ? _noteFocus : _amountFocus)
+          .requestFocus();
+    }
+  }
+
+  void _toggleEntryCurrency() {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _selectedCurrency = _selectedCurrency == Currency.toman
+          ? Currency.rial
+          : Currency.toman;
+    });
+    _updateAmountInWords();
+  }
+
+  String _quickStepLabel(int value) {
+    final isFa = AppText.isFa(context);
+    final millions = value >= 1000000;
+    final number = '+${value ~/ (millions ? 1000000 : 1000)}';
+    if (!isFa) return '$number${millions ? 'M' : 'K'}';
+    final digits = _faDigits ? PersianUtils.toPersianDigits(number) : number;
+    // Isolated so the plus sign stays on the left of the digits.
+    return '\u2066$digits\u2069 ${millions ? 'میلیون' : 'هزار'}';
+  }
+
   Widget _buildComposer() {
     final scheme = Theme.of(context).colorScheme;
-    final text = Theme.of(context).textTheme;
     final style = _TypeStyle.of(context, _selectedType);
     final isEvent = _selectedType == TransactionType.event;
-    final hasAmount = _amountController.text.isNotEmpty;
+    final expanded = _composerExpanded;
+    final focused = _amountFocus.hasFocus || _noteFocus.hasFocus;
 
-    final quickSteps = _selectedCurrency == Currency.toman
-        ? const [
-            (label: '+10K', value: 10000),
-            (label: '+50K', value: 50000),
-            (label: '+100K', value: 100000),
-            (label: '+500K', value: 500000),
-            (label: '+1M', value: 1000000),
-          ]
-        : const [
-            (label: '+100K', value: 100000),
-            (label: '+500K', value: 500000),
-            (label: '+1M', value: 1000000),
-            (label: '+5M', value: 5000000),
-            (label: '+10M', value: 10000000),
-          ];
-
-    return Material(
-      color: scheme.surfaceContainer,
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(36)),
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(
-          14,
-          14,
-          14,
-          MediaQuery.paddingOf(context).bottom + 10,
+    // Taps on the chips and buttons count as inside the text fields, so they
+    // do not close the keyboard.
+    return TextFieldTapRegion(
+      child: Material(
+        color: scheme.surfaceContainer,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(
+            10,
+            8,
+            10,
+            MediaQuery.paddingOf(context).bottom + 8,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SpringReveal(
+                visible: expanded,
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: _buildTypeAndDate(),
+                ),
+              ),
+              SpringReveal(
+                visible: !isEvent && _amountFocus.hasFocus,
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: _buildQuickSteps(),
+                ),
+              ),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  if (!expanded) ...[
+                    _TypeToggle(
+                      style: style,
+                      onTap: () => _selectType(
+                        TransactionType.values[(_selectedType.index + 1) %
+                            TransactionType.values.length],
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                  ],
+                  Expanded(
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 180),
+                      decoration: BoxDecoration(
+                        color: scheme.surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(22),
+                        border: Border.all(
+                          color: focused ? style.color : Colors.transparent,
+                          width: 1.5,
+                        ),
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          SpringReveal(
+                            visible: !isEvent,
+                            child: _buildAmountField(style),
+                          ),
+                          SpringReveal(
+                            visible: !isEvent && expanded,
+                            child: Divider(
+                              height: 1,
+                              indent: 14,
+                              endIndent: 14,
+                              color: scheme.outlineVariant,
+                            ),
+                          ),
+                          SpringReveal(
+                            visible: isEvent || expanded,
+                            child: _buildNoteField(isEvent),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  _SendButton(
+                    style: style,
+                    sendCount: _sendCount,
+                    onTap: _addTransaction,
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ConnectedButtonGroup<TransactionType>(
-              height: 44,
+      ),
+    );
+  }
+
+  Widget _buildTypeAndDate() {
+    final scheme = Theme.of(context).colorScheme;
+    final date = _customDate;
+    return SizedBox(
+      height: 34,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: ConnectedButtonGroup<TransactionType>(
+              height: 34,
               selected: _selectedType,
-              onChanged: (type) {
-                setState(() => _selectedType = type);
-                _updateAmountInWords();
-              },
+              onChanged: _selectType,
               options: [
                 for (final type in TransactionType.values)
                   _TypeStyle.of(context, type).option,
               ],
             ),
-            SpringReveal(
-              visible: !isEvent,
-              child: Column(
-                children: [
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: _amountController,
-                    keyboardType: TextInputType.number,
-                    textInputAction: TextInputAction.next,
-                    inputFormatters: [CurrencyTextInputFormatter()],
-                    style: text.headlineSmallEmphasized?.copyWith(
-                      color: style.color,
-                      fontWeight: FontWeight.w800,
-                    ),
-                    decoration: InputDecoration(
-                      hintText: AppText.t(context, 'مبلغ', 'Amount'),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 22,
-                        vertical: 11,
-                      ),
-                      suffixIcon: Padding(
-                        padding: const EdgeInsetsDirectional.only(end: 6),
-                        child: Center(
-                          widthFactor: 1,
-                          child: FilledButton.tonal(
-                            onPressed: () {
-                              HapticFeedback.selectionClick();
-                              setState(() {
-                                _selectedCurrency =
-                                    _selectedCurrency == Currency.toman
-                                    ? Currency.rial
-                                    : Currency.toman;
-                              });
-                              _updateAmountInWords();
-                            },
-                            child: Text(_currencyLabel(_selectedCurrency)),
-                          ),
-                        ),
-                      ),
-                    ),
+          ),
+          const SizedBox(width: 6),
+          _QuickChip(
+            onTap: _pickCustomDate,
+            color: date == null
+                ? scheme.surfaceContainerHighest
+                : scheme.primary,
+            onColor: date == null ? scheme.onSurfaceVariant : scheme.onPrimary,
+            tooltip: AppText.t(context, 'تاریخ', 'Date'),
+            icon: Icons.calendar_today_rounded,
+            label: date == null
+                ? null
+                : PersianUtils.formatCompactDate(
+                    date,
+                    isFa: AppText.isFa(context),
+                    persianDigits: _faDigits,
                   ),
-                  SpringReveal(
-                    visible: _amountInWords.isNotEmpty,
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(22, 8, 22, 0),
-                      child: SizedBox(
-                        width: double.infinity,
-                        child: Text(
-                          _amountInWords,
-                          style: text.bodySmallEmphasized?.copyWith(
-                            color: style.color,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    height: 40,
-                    child: ListView(
-                      scrollDirection: Axis.horizontal,
-                      physics: const BouncingScrollPhysics(),
-                      children: [
-                        if (hasAmount) ...[
-                          _QuickChip(
-                            onTap: _amountController.clear,
-                            color: scheme.errorContainer,
-                            onColor: scheme.onErrorContainer,
-                            tooltip: AppText.t(context, 'پاک کردن', 'Clear'),
-                            icon: Icons.backspace_outlined,
-                          ),
-                          const SizedBox(width: 6),
-                        ],
-                        _QuickChip(
-                          onTap: _pickCustomDate,
-                          color: _customDate == null
-                              ? scheme.surfaceContainerHighest
-                              : scheme.primary,
-                          onColor: _customDate == null
-                              ? scheme.onSurfaceVariant
-                              : scheme.onPrimary,
-                          tooltip: AppText.t(context, 'تاریخ', 'Date'),
-                          icon: Icons.calendar_today_rounded,
-                          label: _customDate == null
-                              ? null
-                              : PersianUtils.formatCompactDate(
-                                  _customDate!,
-                                  isFa: AppText.isFa(context),
-                                  persianDigits: _faDigits,
-                                ),
-                        ),
-                        for (final step in quickSteps) ...[
-                          const SizedBox(width: 6),
-                          _QuickChip(
-                            onTap: () => _addQuickAmount(step.value),
-                            color: scheme.surfaceContainerHighest,
-                            onColor: scheme.onSurfaceVariant,
-                            // Isolated so the plus sign stays on the left.
-                            label: '\u2066${step.label}\u2069',
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildQuickSteps() {
+    final scheme = Theme.of(context).colorScheme;
+    final steps = _selectedCurrency == Currency.toman
+        ? const [10000, 50000, 100000, 500000, 1000000]
+        : const [100000, 500000, 1000000, 5000000, 10000000];
+    return SizedBox(
+      height: 32,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        physics: const BouncingScrollPhysics(),
+        itemCount: steps.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 5),
+        itemBuilder: (context, i) => _QuickChip(
+          onTap: () => _addQuickAmount(steps[i]),
+          color: scheme.surfaceContainerHighest,
+          onColor: scheme.onSurfaceVariant,
+          label: _quickStepLabel(steps[i]),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAmountField(_TypeStyle style) {
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _amountController,
+                focusNode: _amountFocus,
+                keyboardType: TextInputType.number,
+                textInputAction: TextInputAction.next,
+                onSubmitted: (_) => _noteFocus.requestFocus(),
+                onTapOutside: (_) => _amountFocus.unfocus(),
+                inputFormatters: [
+                  CurrencyTextInputFormatter(persianDigits: _faDigits),
                 ],
+                style: text.titleMediumEmphasized?.copyWith(
+                  color: style.color,
+                  fontWeight: FontWeight.w800,
+                ),
+                decoration: _bareDecoration(
+                  _selectedType == TransactionType.debt
+                      ? AppText.t(context, 'مبلغ بدهکاری', 'Debt amount')
+                      : AppText.t(context, 'مبلغ بستانکاری', 'Credit amount'),
+                ),
               ),
             ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _descriptionController,
-                    textInputAction: TextInputAction.send,
-                    onSubmitted: (_) => _addTransaction(),
-                    decoration: InputDecoration(
-                      hintText: isEvent
-                          ? AppText.t(
-                              context,
-                              'متن رویداد را بنویسید...',
-                              'Write an event note...',
-                            )
-                          : AppText.t(
-                              context,
-                              'توضیحات (شام، کرایه...)',
-                              'Note (dinner, ride...)',
-                            ),
-                    ),
+            if (_amountController.text.isNotEmpty)
+              IconButton(
+                style: IconButton.styleFrom(
+                  sizeVariant: ButtonSizeVariant.xSmall,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                tooltip: AppText.t(context, 'پاک کردن', 'Clear'),
+                onPressed: _amountController.clear,
+                icon: const Icon(Icons.close_rounded),
+              ),
+            Tooltip(
+              message: AppText.t(context, 'تغییر واحد', 'Switch currency'),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(20),
+                onTap: _toggleEntryCurrency,
+                child: Container(
+                  height: 41,
+                  alignment: Alignment.center,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Row(
+                    children: [
+                      Text(
+                        _currencyLabel(_selectedCurrency),
+                        style: text.labelLarge?.copyWith(color: scheme.primary),
+                      ),
+                      Icon(
+                        Icons.unfold_more_rounded,
+                        size: 15,
+                        color: scheme.primary,
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(width: 6),
-                _SendButton(
-                  style: style,
-                  sendCount: _sendCount,
-                  onTap: _addTransaction,
-                ),
-              ],
+              ),
             ),
           ],
+        ),
+        SpringReveal(
+          visible: _amountInWords.isNotEmpty,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 6),
+            child: SizedBox(
+              width: double.infinity,
+              child: Text(
+                _amountInWords,
+                style: text.labelMedium?.copyWith(color: style.color),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildNoteField(bool isEvent) {
+    return TextField(
+      controller: _descriptionController,
+      focusNode: _noteFocus,
+      textInputAction: TextInputAction.send,
+      onSubmitted: (_) => _addTransaction(),
+      onTapOutside: (_) => _noteFocus.unfocus(),
+      style: Theme.of(context).textTheme.bodyMedium,
+      decoration: _bareDecoration(
+        isEvent
+            ? AppText.t(
+                context,
+                'متن رویداد را بنویسید...',
+                'Write an event note...',
+              )
+            : AppText.t(
+                context,
+                'توضیحات (شام، کرایه...)',
+                'Note (dinner, ride...)',
+              ),
+      ),
+    );
+  }
+
+  /// The composer draws one shared outline around both of its fields.
+  InputDecoration _bareDecoration(String hint) => InputDecoration(
+    hintText: hint,
+    hintStyle: Theme.of(context).textTheme.bodyMedium?.copyWith(
+      color: Theme.of(context).colorScheme.onSurfaceVariant,
+    ),
+    filled: false,
+    border: InputBorder.none,
+    enabledBorder: InputBorder.none,
+    focusedBorder: InputBorder.none,
+    constraints: const BoxConstraints(minHeight: 41),
+    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+  );
+}
+
+/// Shows the entry type while the composer is collapsed. Each tap moves on to
+/// the next type.
+class _TypeToggle extends StatelessWidget {
+  const _TypeToggle({required this.style, required this.onTap});
+
+  final _TypeStyle style;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final hint = AppText.t(
+      context,
+      'نوع: ${style.label}. برای تغییر بزنید',
+      'Type: ${style.label}. Tap to change',
+    );
+    return Tooltip(
+      message: hint,
+      child: Semantics(
+        button: true,
+        label: hint,
+        child: InkResponse(
+          radius: 24,
+          onTap: () {
+            HapticFeedback.selectionClick();
+            onTap();
+          },
+          child: ShapeIcon(
+            icon: style.icon,
+            color: style.container,
+            onColor: style.onContainer,
+            size: 44,
+          ),
         ),
       ),
     );
@@ -1633,27 +1563,27 @@ class _TransactionBubble extends StatelessWidget {
     return Align(
       alignment: isDebt ? Alignment.centerLeft : Alignment.centerRight,
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
+        padding: const EdgeInsets.symmetric(vertical: 3),
         child: ConstrainedBox(
           constraints: BoxConstraints(
             maxWidth: MediaQuery.sizeOf(context).width * 0.78,
-            minWidth: 140,
+            minWidth: 110,
           ),
           child: _PressScale(
             builder: (onHighlight) => Material(
               color: style.container,
               borderRadius: BorderRadius.only(
-                topLeft: const Radius.circular(28),
-                topRight: const Radius.circular(28),
-                bottomLeft: Radius.circular(isDebt ? 6 : 28),
-                bottomRight: Radius.circular(isDebt ? 28 : 6),
+                topLeft: const Radius.circular(18),
+                topRight: const Radius.circular(18),
+                bottomLeft: Radius.circular(isDebt ? 5 : 18),
+                bottomRight: Radius.circular(isDebt ? 18 : 5),
               ),
               clipBehavior: Clip.antiAlias,
               child: InkWell(
                 onTap: onTap,
                 onHighlightChanged: onHighlight,
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(18, 12, 18, 12),
+                  padding: const EdgeInsets.fromLTRB(13, 8, 13, 8),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
@@ -1664,11 +1594,11 @@ class _TransactionBubble extends StatelessWidget {
                           children: [
                             TextSpan(
                               text: ' $unit',
-                              style: text.titleSmall?.copyWith(color: faded),
+                              style: text.labelMedium?.copyWith(color: faded),
                             ),
                           ],
                         ),
-                        style: text.headlineSmallEmphasized?.copyWith(
+                        style: text.titleMediumEmphasized?.copyWith(
                           color: style.onContainer,
                           fontWeight: FontWeight.w800,
                         ),
@@ -1676,19 +1606,19 @@ class _TransactionBubble extends StatelessWidget {
                       if (description.isNotEmpty)
                         Text(
                           description,
-                          style: text.bodyLarge?.copyWith(
+                          style: text.bodyMedium?.copyWith(
                             color: style.onContainer,
                           ),
                         ),
-                      const SizedBox(height: 4),
+                      const SizedBox(height: 2),
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(style.icon, size: 14, color: faded),
+                          Icon(style.icon, size: 12, color: faded),
                           const SizedBox(width: 4),
                           Text(
                             '${style.label} · $time',
-                            style: text.labelMedium?.copyWith(color: faded),
+                            style: text.labelSmall?.copyWith(color: faded),
                           ),
                         ],
                       ),
@@ -1719,25 +1649,25 @@ class _EventBubble extends StatelessWidget {
         child: _PressScale(
           builder: (onHighlight) => Material(
             color: style.container,
-            borderRadius: BorderRadius.circular(24),
+            borderRadius: BorderRadius.circular(16),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
               onTap: onTap,
               onHighlightChanged: onHighlight,
               child: Padding(
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 18,
-                  vertical: 12,
+                  horizontal: 12,
+                  vertical: 7,
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(style.icon, size: 18, color: style.onContainer),
-                    const SizedBox(width: 10),
+                    Icon(style.icon, size: 15, color: style.onContainer),
+                    const SizedBox(width: 7),
                     Flexible(
                       child: Text(
                         text,
-                        style: Theme.of(context).textTheme.bodyMediumEmphasized
+                        style: Theme.of(context).textTheme.bodySmallEmphasized
                             ?.copyWith(color: style.onContainer),
                       ),
                     ),
@@ -1773,7 +1703,7 @@ class _SendButton extends StatelessWidget {
         builder: (onHighlight) => InkResponse(
           onTap: onTap,
           onHighlightChanged: onHighlight,
-          radius: 30,
+          radius: 24,
           child: TweenAnimationBuilder<Color?>(
             tween: ColorTween(end: style.color),
             duration: const Duration(milliseconds: 260),
@@ -1783,9 +1713,9 @@ class _SendButton extends StatelessWidget {
               builder: (context, turns, _) => MorphShape(
                 shape: style.shape,
                 color: color ?? style.color,
-                size: 60,
+                size: 44,
                 turns: turns,
-                child: Icon(Icons.send, color: style.onColor, size: 24),
+                child: Icon(Icons.send, color: style.onColor, size: 19),
               ),
             ),
           ),
@@ -1817,7 +1747,7 @@ class _QuickChip extends StatelessWidget {
     final chip = _PressScale(
       builder: (onHighlight) => Material(
         color: color,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(10),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: () {
@@ -1826,18 +1756,18 @@ class _QuickChip extends StatelessWidget {
           },
           onHighlightChanged: onHighlight,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14),
+            padding: const EdgeInsets.symmetric(horizontal: 10),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (icon != null) Icon(icon, size: 18, color: onColor),
+                if (icon != null) Icon(icon, size: 16, color: onColor),
                 if (icon != null && label != null) const SizedBox(width: 6),
                 if (label != null)
                   Text(
                     label!,
                     style: Theme.of(
                       context,
-                    ).textTheme.labelLargeEmphasized?.copyWith(color: onColor),
+                    ).textTheme.labelMediumEmphasized?.copyWith(color: onColor),
                   ),
               ],
             ),
@@ -1869,17 +1799,17 @@ class _SheetButton extends StatelessWidget {
     return _PressScale(
       builder: (onHighlight) => Material(
         color: color,
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(16),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
           onHighlightChanged: onHighlight,
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 14),
+            padding: const EdgeInsets.symmetric(vertical: 9),
             child: Column(
               children: [
-                Icon(icon, color: onColor),
-                const SizedBox(height: 4),
+                Icon(icon, color: onColor, size: 20),
+                const SizedBox(height: 2),
                 Text(
                   label,
                   style: Theme.of(

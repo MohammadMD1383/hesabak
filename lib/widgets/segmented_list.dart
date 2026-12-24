@@ -10,13 +10,13 @@ class ListSegment extends StatefulWidget {
     this.first = true,
     this.last = true,
     this.color,
-    this.padding = const EdgeInsets.all(16),
+    this.padding = const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
     this.onTap,
     this.onLongPress,
   });
 
-  static const double outerRadius = 28;
-  static const double _innerRadius = 6;
+  static const double outerRadius = 20;
+  static const double _innerRadius = 5;
 
   final Widget child;
   final bool first;
@@ -99,7 +99,7 @@ class SectionLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(16, 0, 16, 10),
+      padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 12, 6),
       child: Text(
         text,
         style: Theme.of(context).textTheme.titleSmallEmphasized?.copyWith(

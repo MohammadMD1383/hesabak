@@ -71,6 +71,60 @@ class JalaliDate {
     return JalaliDate(jy, jm, jd);
   }
 
+  /// The Gregorian day of 1 Farvardin, which falls between 19 and 22 March.
+  static DateTime _newYear(int year) {
+    for (int day = 19; ; day++) {
+      final date = DateTime(year + 621, 3, day);
+      if (JalaliDate.fromDateTime(date).year == year) return date;
+    }
+  }
+
+  static bool isLeapYear(int year) {
+    final start = _newYear(year);
+    final day366 = DateTime(start.year, start.month, start.day + 365);
+    return JalaliDate.fromDateTime(day366).year == year;
+  }
+
+  static int monthLength(int year, int month) {
+    if (month <= 6) return 31;
+    if (month <= 11) return 30;
+    return isLeapYear(year) ? 30 : 29;
+  }
+
+  /// Midnight, local time, at the start of this day.
+  DateTime toDateTime() {
+    final start = _newYear(year);
+    final daysBefore = month <= 7
+        ? (month - 1) * 31
+        : 186 + (month - 7) * 30;
+    return DateTime(start.year, start.month, start.day + daysBefore + day - 1);
+  }
+
+  static const List<String> weekdayNamesFa = [
+    'شنبه',
+    'یکشنبه',
+    'دوشنبه',
+    'سه‌شنبه',
+    'چهارشنبه',
+    'پنجشنبه',
+    'جمعه',
+  ];
+
+  /// 0 for Saturday, the first day of the Persian week, to 6 for Friday.
+  int get weekdayIndex => (toDateTime().weekday + 1) % 7;
+
+  String get weekdayNameFa => weekdayNamesFa[weekdayIndex];
+
+  @override
+  bool operator ==(Object other) =>
+      other is JalaliDate &&
+      other.year == year &&
+      other.month == month &&
+      other.day == day;
+
+  @override
+  int get hashCode => Object.hash(year, month, day);
+
   String get monthNameFa => monthNamesFa[month - 1];
 
   String formatLong({bool persianDigits = false}) {

@@ -84,6 +84,8 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.enterText(find.byType(TextField).at(0), '2500');
+    // The note field appears once an amount is being entered.
+    await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).at(1), 'چای');
     await tester.tap(find.byIcon(Icons.send));
     await tester.pumpAndSettle();

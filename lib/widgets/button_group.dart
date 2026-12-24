@@ -30,7 +30,7 @@ class ConnectedButtonGroup<T> extends StatefulWidget {
     required this.options,
     required this.selected,
     required this.onChanged,
-    this.height = 48,
+    this.height = 38,
   });
 
   final List<ButtonGroupOption<T>> options;
@@ -175,8 +175,8 @@ class _ConnectedButtonGroupState<T> extends State<ConnectedButtonGroup<T>>
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     if (option.icon != null) ...[
-                      Icon(option.icon, size: 18, color: foreground),
-                      const SizedBox(width: 6),
+                      Icon(option.icon, size: 16, color: foreground),
+                      const SizedBox(width: 5),
                     ],
                     Text(
                       option.label,
@@ -184,7 +184,7 @@ class _ConnectedButtonGroupState<T> extends State<ConnectedButtonGroup<T>>
                           ?.copyWith(color: foreground),
                     ),
                     if (option.count != null) ...[
-                      const SizedBox(width: 6),
+                      const SizedBox(width: 5),
                       Text(
                         option.count!,
                         style: Theme.of(context).textTheme.labelLarge?.copyWith(

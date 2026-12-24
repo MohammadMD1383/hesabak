@@ -75,21 +75,21 @@ class InsightsScreen extends StatelessWidget {
         child: ListView(
           padding: EdgeInsets.fromLTRB(
             16,
-            MediaQuery.paddingOf(context).top + 20,
+            MediaQuery.paddingOf(context).top + 12,
             16,
-            32,
+            24,
           ),
           children: [
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 8),
               child: Text(
                 AppText.t(context, 'نمای کلی مالی', 'Financial Insights'),
-                style: text.headlineMediumEmphasized?.copyWith(
+                style: text.titleLargeEmphasized?.copyWith(
                   fontWeight: FontWeight.w800,
                 ),
               ),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 12),
             Center(
               child: WavyBalanceRing(
                 credit: totalReceivable,
@@ -112,7 +112,7 @@ class InsightsScreen extends StatelessWidget {
                       child: AnimatedAmount(
                         amount: net.abs(),
                         persianDigits: faDigits,
-                        style: text.headlineLargeEmphasized?.copyWith(
+                        style: text.headlineSmallEmphasized?.copyWith(
                           fontWeight: FontWeight.w800,
                           color: net == 0
                               ? scheme.onSurface
@@ -130,7 +130,7 @@ class InsightsScreen extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 16),
             Row(
               children: [
                 for (final (i, label, value, icon, shape, color, onColor) in [
@@ -212,7 +212,7 @@ class InsightsScreen extends StatelessWidget {
     if (items.isEmpty) return const [];
     final top = items.take(4).toList();
     return [
-      const SizedBox(height: 28),
+      const SizedBox(height: 18),
       SectionLabel(title, color: color),
       for (final (i, item) in top.indexed)
         Entrance(
@@ -255,22 +255,39 @@ class _MetricTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     return Container(
-      padding: const EdgeInsets.fromLTRB(12, 16, 12, 14),
+      padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
       decoration: BoxDecoration(
         color: color,
-        borderRadius: BorderRadius.circular(28),
+        borderRadius: BorderRadius.circular(20),
       ),
       child: Column(
         children: [
-          ShapeIcon(icon: icon, shape: shape, color: onColor, onColor: color),
-          const SizedBox(height: 10),
-          Text(
-            value,
-            style: text.headlineMediumEmphasized?.copyWith(
-              color: onColor,
-              fontWeight: FontWeight.w800,
-            ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              ShapeIcon(
+                icon: icon,
+                shape: shape,
+                color: onColor,
+                onColor: color,
+                size: 28,
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    value,
+                    style: text.titleLargeEmphasized?.copyWith(
+                      color: onColor,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
+          const SizedBox(height: 4),
           Text(
             label,
             style: text.labelMedium?.copyWith(color: onColor),
@@ -308,10 +325,10 @@ class _RankedRow extends StatelessWidget {
           contactId: contact.id,
           initials: contact.avatarInitials,
           colorIndex: contact.colorIndex,
-          size: 48,
+          size: 38,
           enableHero: false,
         ),
-        const SizedBox(width: 16),
+        const SizedBox(width: 12),
         Expanded(
           child: Column(
             children: [
@@ -338,7 +355,7 @@ class _RankedRow extends StatelessWidget {
                   ),
                 ],
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 6),
               SpringValue(
                 from: 0,
                 value: ratio,
@@ -346,8 +363,8 @@ class _RankedRow extends StatelessWidget {
                 delay: Duration(milliseconds: 60 * index),
                 builder: (context, t, _) => LinearProgressIndicator(
                   value: t.clamp(0.0, 1.0),
-                  minHeight: 8,
-                  borderRadius: BorderRadius.circular(4),
+                  minHeight: 5,
+                  borderRadius: BorderRadius.circular(3),
                   color: color,
                   backgroundColor: color.withValues(alpha: 0.16),
                 ),
