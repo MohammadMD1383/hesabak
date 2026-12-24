@@ -122,7 +122,7 @@ class ContactAvatar extends StatelessWidget {
     required this.contactId,
     required this.initials,
     this.colorIndex = 0,
-    this.size = 52,
+    this.size = 42,
     this.isPinned = false,
     this.enableHero = true,
   });
@@ -170,15 +170,15 @@ class ContactAvatar extends StatelessWidget {
             bottom: -2,
             end: -4,
             child: Container(
-              width: 20,
-              height: 20,
+              width: 17,
+              height: 17,
               decoration: BoxDecoration(
                 color: scheme.tertiary,
                 shape: BoxShape.circle,
               ),
               child: Icon(
                 Icons.push_pin_rounded,
-                size: 12,
+                size: 10,
                 color: scheme.onTertiary,
               ),
             ),
@@ -196,7 +196,7 @@ class ShapeIcon extends StatelessWidget {
     required this.color,
     required this.onColor,
     this.shape,
-    this.size = 44,
+    this.size = 36,
     this.turns = 0,
   });
 
@@ -285,20 +285,20 @@ class _EmptyStateState extends State<EmptyState> {
                       shape: _shapes[_taps % _shapes.length],
                       color: scheme.primaryContainer,
                       onColor: scheme.onPrimaryContainer,
-                      size: 128,
+                      size: 96,
                       turns: (1 - t) * -0.5 + spin * 0.25,
                     ),
                   ),
                 ),
               ),
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 18),
             Entrance(
               index: 2,
               child: Text(
                 widget.title,
                 textAlign: TextAlign.center,
-                style: text.headlineSmallEmphasized,
+                style: text.titleLargeEmphasized,
               ),
             ),
             const SizedBox(height: 8),
@@ -307,17 +307,16 @@ class _EmptyStateState extends State<EmptyState> {
               child: Text(
                 widget.subtitle,
                 textAlign: TextAlign.center,
-                style: text.bodyLarge?.copyWith(color: scheme.onSurfaceVariant),
+                style: text.bodyMedium?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
               ),
             ),
             if (widget.actionLabel != null) ...[
-              const SizedBox(height: 24),
+              const SizedBox(height: 18),
               Entrance(
                 index: 4,
                 child: FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    sizeVariant: ButtonSizeVariant.medium,
-                  ),
                   onPressed: widget.onAction,
                   icon: const Icon(Icons.add_rounded),
                   label: Text(widget.actionLabel!),

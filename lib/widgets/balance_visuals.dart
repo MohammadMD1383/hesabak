@@ -76,7 +76,7 @@ class WavyBalanceBar extends StatelessWidget {
     final total = credit + debt;
     final ratio = total <= 0 ? 0.5 : credit / total;
     return SizedBox(
-      height: 20,
+      height: 16,
       width: double.infinity,
       child: SpringValue(
         value: total <= 0 ? 0 : 1,
@@ -113,9 +113,9 @@ class _WavyBarPainter extends CustomPainter {
     required this.rtl,
   });
 
-  static const double _stroke = 7;
-  static const double _wavelength = 34;
-  static const double _amplitude = 4.5;
+  static const double _stroke = 5;
+  static const double _wavelength = 28;
+  static const double _amplitude = 3.5;
 
   final double ratio;
   final double reveal;
@@ -200,7 +200,7 @@ class WavyBalanceRing extends StatelessWidget {
     required this.credit,
     required this.debt,
     required this.child,
-    this.size = 260,
+    this.size = 190,
   });
 
   final double credit;
@@ -219,7 +219,7 @@ class WavyBalanceRing extends StatelessWidget {
         spring: Springs.expressiveSlowSpatial,
         delay: const Duration(milliseconds: 80),
         child: Center(
-          child: Padding(padding: const EdgeInsets.all(48), child: child),
+          child: Padding(padding: const EdgeInsets.all(34), child: child),
         ),
         builder: (context, t, child) => CustomPaint(
           painter: _WavyRingPainter(
@@ -247,7 +247,7 @@ class _WavyRingPainter extends CustomPainter {
     required this.track,
   });
 
-  static const double _stroke = 16;
+  static const double _stroke = 11;
   static const int _waves = 18;
 
   final double credit;
@@ -289,7 +289,7 @@ class _WavyRingPainter extends CustomPainter {
             ? 1.0
             : (math.min(a - from, from + length - a) / 0.16).clamp(0.0, 1.0);
         final r =
-            radius + (wavy ? math.sin(a * _waves) * 5.5 * edge * progress : 0);
+            radius + (wavy ? math.sin(a * _waves) * 4 * edge * progress : 0);
         final p = center + Offset(math.cos(a), math.sin(a)) * r;
         i == 0 ? path.moveTo(p.dx, p.dy) : path.lineTo(p.dx, p.dy);
       }

@@ -107,8 +107,14 @@ class AppTheme {
   static ThemeData _build(Color seed, Brightness brightness) {
     final scheme = tones(seed, brightness);
     const expressive = StyleVariant.material3Expressive;
-    // Letter spacing breaks the joins between Persian letters.
-    final geometry = Typography.englishLike2025.apply(letterSpacingFactor: 0);
+    // Compact type scale: headings shrink most, while the smallest labels stay
+    // above 11 so Persian text remains legible. Letter spacing is dropped
+    // because it breaks the joins between Persian letters.
+    final geometry = Typography.englishLike2025.apply(
+      letterSpacingFactor: 0,
+      fontSizeFactor: 0.88,
+      fontSizeDelta: 0.7,
+    );
 
     final base = ThemeData(
       colorScheme: scheme,
@@ -126,7 +132,7 @@ class AppTheme {
         : SystemUiOverlayStyle.dark;
 
     OutlineInputBorder field(BorderSide side) => OutlineInputBorder(
-      borderRadius: BorderRadius.circular(28),
+      borderRadius: BorderRadius.circular(22),
       borderSide: side,
     );
 
@@ -156,43 +162,44 @@ class AppTheme {
         ),
       ),
       navigationBarTheme: NavigationBarThemeData(
-        height: 68,
+        height: 60,
         elevation: 0,
         backgroundColor: scheme.surfaceContainer,
         indicatorColor: scheme.secondaryContainer,
       ),
       inputDecorationTheme: InputDecorationThemeData(
         filled: true,
+        isDense: true,
         fillColor: scheme.surfaceContainerHighest,
         hintStyle: TextStyle(color: scheme.onSurfaceVariant),
         prefixIconColor: scheme.onSurfaceVariant,
         border: field(BorderSide.none),
         enabledBorder: field(BorderSide.none),
-        focusedBorder: field(BorderSide(color: scheme.primary, width: 2)),
+        focusedBorder: field(BorderSide(color: scheme.primary, width: 1.5)),
         contentPadding: const EdgeInsets.symmetric(
-          horizontal: 22,
-          vertical: 16,
+          horizontal: 16,
+          vertical: 12,
         ),
       ),
       bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: scheme.surfaceContainerLow,
         showDragHandle: true,
         shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(36)),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
         ),
       ),
       dialogTheme: DialogThemeData(
         backgroundColor: scheme.surfaceContainerHigh,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(32)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
       ),
       popupMenuTheme: PopupMenuThemeData(
         color: scheme.surfaceContainerHigh,
         elevation: 3,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       ),
       pageTransitionsTheme: const PageTransitionsTheme(
         builders: {

@@ -1,4 +1,3 @@
-import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import '../models/app_preferences.dart';
@@ -61,7 +60,6 @@ class _ContactListScreenState extends State<ContactListScreen> {
   bool _usePersianDigits = false;
   bool _isLoading = true;
   _HomeTab _tab = _HomeTab.contacts;
-  bool _fabExtended = true;
   String _searchQuery = '';
   _ContactFilter _filter = _ContactFilter.all;
   _ContactSort _sort = _ContactSort.recent;
@@ -209,10 +207,7 @@ class _ContactListScreenState extends State<ContactListScreen> {
     }
     HapticFeedback.selectionClick();
     FocusManager.instance.primaryFocus?.unfocus();
-    setState(() {
-      _tab = tab;
-      _fabExtended = true;
-    });
+    setState(() => _tab = tab);
   }
 
   void _setFilter(_ContactFilter filter) {
@@ -255,16 +250,16 @@ class _ContactListScreenState extends State<ContactListScreen> {
                       contactId: contact.id,
                       initials: contact.avatarInitials,
                       colorIndex: contact.colorIndex,
-                      size: 64,
+                      size: 48,
                       isPinned: contact.isPinned,
                       enableHero: false,
                     ),
-                    const SizedBox(width: 16),
+                    const SizedBox(width: 12),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(contact.name, style: text.titleLargeEmphasized),
+                          Text(contact.name, style: text.titleMediumEmphasized),
                           if (note.isNotEmpty)
                             Text(
                               note,
@@ -277,7 +272,7 @@ class _ContactListScreenState extends State<ContactListScreen> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 14),
                 _SheetAction(
                   index: 0,
                   first: true,
@@ -452,7 +447,8 @@ class _ContactListScreenState extends State<ContactListScreen> {
         floatingActionButton: onContacts && !_isLoading
             ? FloatingActionButton.extended(
                 onPressed: () => _showContactEditor(),
-                isExtended: _fabExtended,
+                // A label would hide balances behind it once there is a list.
+                isExtended: _contacts.isEmpty,
                 tooltip: AppText.t(context, 'مخاطب جدید', 'New Contact'),
                 icon: const Icon(Icons.person_add),
                 label: Text(AppText.t(context, 'مخاطب جدید', 'New Contact')),
@@ -511,144 +507,126 @@ class _ContactListScreenState extends State<ContactListScreen> {
     final pinned = visible.where((c) => c.isPinned).toList();
     final others = visible.where((c) => !c.isPinned).toList();
 
-    return NotificationListener<UserScrollNotification>(
-      onNotification: (n) {
-        if (n.metrics.axis != Axis.vertical) return false;
-        final extended = switch (n.direction) {
-          ScrollDirection.reverse => false,
-          ScrollDirection.forward => true,
-          _ => _fabExtended,
-        };
-        if (extended != _fabExtended) setState(() => _fabExtended = extended);
-        return false;
-      },
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 720),
-          child: RefreshIndicator(
-            onRefresh: _refreshContacts,
-            edgeOffset: MediaQuery.paddingOf(context).top + kToolbarHeight,
-            child: CustomScrollView(
-              key: const PageStorageKey('contacts'),
-              controller: _scrollController,
-              physics: const BouncingScrollPhysics(
-                parent: AlwaysScrollableScrollPhysics(),
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 720),
+        child: RefreshIndicator(
+          onRefresh: _refreshContacts,
+          edgeOffset: MediaQuery.paddingOf(context).top + 48,
+          child: CustomScrollView(
+            key: const PageStorageKey('contacts'),
+            controller: _scrollController,
+            physics: const BouncingScrollPhysics(
+              parent: AlwaysScrollableScrollPhysics(),
+            ),
+            slivers: [
+              SliverAppBar(
+                pinned: true,
+                toolbarHeight: 48,
+                automaticallyImplyLeading: false,
+                titleSpacing: 20,
+                centerTitle: false,
+                title: Text(
+                  AppText.t(context, 'حسابک', 'Hesabak'),
+                  style: text.titleLargeEmphasized?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
               ),
-              slivers: [
-                SliverAppBar(
-                  pinned: true,
-                  expandedHeight: 100,
-                  automaticallyImplyLeading: false,
-                  flexibleSpace: FlexibleSpaceBar(
-                    centerTitle: false,
-                    expandedTitleScale: 1.7,
-                    titlePadding: const EdgeInsetsDirectional.only(
-                      start: 24,
-                      bottom: 12,
+              if (_contacts.isNotEmpty)
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 2, 16, 0),
+                  sliver: SliverToBoxAdapter(
+                    child: _BalanceHero(
+                      receivable: totalReceivable,
+                      payable: totalPayable,
+                      currencyLabel: _currencyLabel(),
+                      persianDigits: _faDigits,
+                      scroll: _scrollController,
+                      onToggleCurrency: _toggleCurrency,
+                      onOpenInsights: () => _selectTab(_HomeTab.insights),
+                      onTapReceivable: () =>
+                          _setFilter(_ContactFilter.receivable),
+                      onTapPayable: () => _setFilter(_ContactFilter.payable),
                     ),
-                    title: Text(
-                      AppText.t(context, 'حسابک', 'Hesabak'),
-                      style: text.titleLargeEmphasized?.copyWith(
-                        fontWeight: FontWeight.w800,
+                  ),
+                ),
+              if (_contacts.isEmpty)
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 88),
+                    child: EmptyState(
+                      icon: Icons.group_add_rounded,
+                      title: AppText.t(
+                        context,
+                        'هنوز مخاطبی اضافه نشده است',
+                        'No contacts yet',
+                      ),
+                      subtitle: AppText.t(
+                        context,
+                        'اولین دوست یا همکار خود را اضافه کنید تا حساب‌کتاب‌ها را مثل یک چت ساده مدیریت کنید.',
+                        'Add your first friend or colleague to track shared expenses and balances effortlessly.',
+                      ),
+                    ),
+                  ),
+                )
+              else ...[
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                  sliver: SliverToBoxAdapter(
+                    child: Entrance(index: 2, child: _buildSearch(context)),
+                  ),
+                ),
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                  sliver: SliverToBoxAdapter(
+                    child: Entrance(
+                      index: 3,
+                      child: _buildFilters(
+                        context,
+                        receivableCount,
+                        payableCount,
+                        settledCount,
                       ),
                     ),
                   ),
                 ),
-                if (_contacts.isNotEmpty)
+                if (visible.isEmpty)
                   SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                    padding: const EdgeInsets.only(top: 24, bottom: 96),
                     sliver: SliverToBoxAdapter(
-                      child: _BalanceHero(
-                        receivable: totalReceivable,
-                        payable: totalPayable,
-                        currencyLabel: _currencyLabel(),
-                        persianDigits: _faDigits,
-                        scroll: _scrollController,
-                        onToggleCurrency: _toggleCurrency,
-                        onOpenInsights: () => _selectTab(_HomeTab.insights),
-                        onTapReceivable: () =>
-                            _setFilter(_ContactFilter.receivable),
-                        onTapPayable: () => _setFilter(_ContactFilter.payable),
-                      ),
-                    ),
-                  ),
-                if (_contacts.isEmpty)
-                  SliverFillRemaining(
-                    hasScrollBody: false,
-                    child: Padding(
-                      padding: const EdgeInsets.only(bottom: 88),
                       child: EmptyState(
-                        icon: Icons.group_add_rounded,
+                        icon: Icons.search_off_rounded,
                         title: AppText.t(
                           context,
-                          'هنوز مخاطبی اضافه نشده است',
-                          'No contacts yet',
+                          'مخاطبی با این فیلتر پیدا نشد',
+                          'No matching contacts',
                         ),
                         subtitle: AppText.t(
                           context,
-                          'اولین دوست یا همکار خود را اضافه کنید تا حساب‌کتاب‌ها را مثل یک چت ساده مدیریت کنید.',
-                          'Add your first friend or colleague to track shared expenses and balances effortlessly.',
+                          'فیلتر یا عبارت جستجو را تغییر دهید.',
+                          'Try adjusting your search or filter.',
                         ),
                       ),
                     ),
                   )
                 else ...[
-                  SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
-                    sliver: SliverToBoxAdapter(
-                      child: Entrance(index: 2, child: _buildSearch(context)),
-                    ),
-                  ),
-                  SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                    sliver: SliverToBoxAdapter(
-                      child: Entrance(
-                        index: 3,
-                        child: _buildFilters(
-                          context,
-                          receivableCount,
-                          payableCount,
-                          settledCount,
-                        ),
-                      ),
-                    ),
-                  ),
-                  if (visible.isEmpty)
-                    SliverPadding(
-                      padding: const EdgeInsets.only(top: 24, bottom: 96),
-                      sliver: SliverToBoxAdapter(
-                        child: EmptyState(
-                          icon: Icons.search_off_rounded,
-                          title: AppText.t(
-                            context,
-                            'مخاطبی با این فیلتر پیدا نشد',
-                            'No matching contacts',
-                          ),
-                          subtitle: AppText.t(
-                            context,
-                            'فیلتر یا عبارت جستجو را تغییر دهید.',
-                            'Try adjusting your search or filter.',
-                          ),
-                        ),
-                      ),
-                    )
-                  else ...[
-                    if (pinned.isNotEmpty) ...[
-                      _sectionLabel(AppText.t(context, 'سنجاق‌شده', 'Pinned')),
-                      _contactGroup(pinned, 4),
-                    ],
-                    if (others.isNotEmpty) ...[
-                      if (pinned.isNotEmpty)
-                        _sectionLabel(AppText.t(context, 'بقیه', 'Everyone'))
-                      else
-                        const SliverToBoxAdapter(child: SizedBox(height: 20)),
-                      _contactGroup(others, 4 + pinned.length),
-                    ],
-                    const SliverToBoxAdapter(child: SizedBox(height: 104)),
+                  if (pinned.isNotEmpty) ...[
+                    _sectionLabel(AppText.t(context, 'سنجاق‌شده', 'Pinned')),
+                    _contactGroup(pinned, 4),
                   ],
+                  if (others.isNotEmpty) ...[
+                    if (pinned.isNotEmpty)
+                      _sectionLabel(AppText.t(context, 'بقیه', 'Everyone'))
+                    else
+                      const SliverToBoxAdapter(child: SizedBox(height: 12)),
+                    _contactGroup(others, 4 + pinned.length),
+                  ],
+                  const SliverToBoxAdapter(child: SizedBox(height: 76)),
                 ],
               ],
-            ),
+            ],
           ),
         ),
       ),
@@ -656,8 +634,10 @@ class _ContactListScreenState extends State<ContactListScreen> {
   }
 
   Widget _sectionLabel(String label) => SliverPadding(
-    padding: const EdgeInsets.fromLTRB(16, 22, 16, 0),
-    sliver: SliverToBoxAdapter(child: Entrance(index: 4, child: SectionLabel(label))),
+    padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+    sliver: SliverToBoxAdapter(
+      child: Entrance(index: 4, child: SectionLabel(label)),
+    ),
   );
 
   Widget _contactGroup(List<Contact> contacts, int entranceOffset) {
@@ -679,7 +659,7 @@ class _ContactListScreenState extends State<ContactListScreen> {
             child: ListSegment(
               first: index == 0,
               last: index == contacts.length - 1,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
               onTap: (rect) => _openContactChat(contact, rect),
               onLongPress: () => _showContactActions(contact),
               child: _ContactRow(
@@ -711,9 +691,11 @@ class _ContactListScreenState extends State<ContactListScreen> {
                 'Search contact or note...',
               ),
               prefixIcon: const Padding(
-                padding: EdgeInsetsDirectional.only(start: 18, end: 12),
-                child: Icon(Icons.search_rounded),
+                padding: EdgeInsetsDirectional.only(start: 14, end: 8),
+                child: Icon(Icons.search_rounded, size: 20),
               ),
+              prefixIconConstraints: const BoxConstraints(minHeight: 40),
+              suffixIconConstraints: const BoxConstraints(maxHeight: 40),
               suffixIcon: _searchQuery.isEmpty
                   ? null
                   : IconButton(
@@ -757,7 +739,6 @@ class _ContactListScreenState extends State<ContactListScreen> {
               ),
           ],
           builder: (context, menu, _) => IconButton.filledTonal(
-            style: IconButton.styleFrom(sizeVariant: ButtonSizeVariant.medium),
             tooltip: AppText.t(context, 'مرتب‌سازی', 'Sort'),
             icon: const Icon(Icons.swap_vert_rounded),
             onPressed: () => menu.isOpen ? menu.close() : menu.open(),
@@ -873,8 +854,8 @@ class _BalanceHeroState extends State<_BalanceHero> {
           child: Material(
             color: scheme.primaryContainer,
             borderRadius: const BorderRadius.vertical(
-              top: Radius.circular(36),
-              bottom: Radius.circular(8),
+              top: Radius.circular(26),
+              bottom: Radius.circular(6),
             ),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
@@ -882,20 +863,20 @@ class _BalanceHeroState extends State<_BalanceHero> {
               child: Stack(
                 children: [
                   PositionedDirectional(
-                    end: -58,
-                    top: -66,
+                    end: -44,
+                    top: -60,
                     child: _ScrollSpin(
                       scroll: widget.scroll,
                       builder: (turns) => MorphShape(
                         shape: MaterialShapes.cookie12Sided,
                         color: scheme.primary.withValues(alpha: 0.13),
-                        size: 230,
+                        size: 170,
                         turns: turns,
                       ),
                     ),
                   ),
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(24, 18, 24, 18),
+                    padding: const EdgeInsets.fromLTRB(18, 12, 18, 12),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -904,7 +885,7 @@ class _BalanceHeroState extends State<_BalanceHero> {
                             Expanded(
                               child: Text(
                                 status,
-                                style: text.titleMediumEmphasized?.copyWith(
+                                style: text.titleSmallEmphasized?.copyWith(
                                   color: on,
                                 ),
                               ),
@@ -917,7 +898,7 @@ class _BalanceHeroState extends State<_BalanceHero> {
                                 shape: shape,
                                 color: scheme.primary,
                                 onColor: scheme.onPrimary,
-                                size: 60,
+                                size: 34,
                                 turns: turns,
                               ),
                             ),
@@ -934,15 +915,19 @@ class _BalanceHeroState extends State<_BalanceHero> {
                                   amount: net.abs(),
                                   sign: net > 0 ? '+' : (net < 0 ? '−' : ''),
                                   persianDigits: widget.persianDigits,
-                                  style: text.displayMediumEmphasized?.copyWith(
-                                    color: on,
-                                    fontWeight: FontWeight.w800,
-                                  ),
+                                  style: text.headlineMediumEmphasized
+                                      ?.copyWith(
+                                        color: on,
+                                        fontWeight: FontWeight.w800,
+                                      ),
                                 ),
                               ),
                             ),
                             const SizedBox(width: 12),
                             FilledButton.icon(
+                              style: FilledButton.styleFrom(
+                                sizeVariant: ButtonSizeVariant.xSmall,
+                              ),
                               onPressed: () {
                                 setState(() => _currencyTaps++);
                                 widget.onToggleCurrency();
@@ -961,7 +946,7 @@ class _BalanceHeroState extends State<_BalanceHero> {
                             ),
                           ],
                         ),
-                        const SizedBox(height: 12),
+                        const SizedBox(height: 6),
                         ListenableBuilder(
                           listenable: widget.scroll,
                           builder: (context, _) => WavyBalanceBar(
@@ -993,10 +978,10 @@ class _BalanceHeroState extends State<_BalanceHero> {
                   onColor: ledger.onCreditContainer,
                   persianDigits: widget.persianDigits,
                   radius: const BorderRadiusDirectional.only(
-                    topStart: Radius.circular(8),
-                    topEnd: Radius.circular(8),
-                    bottomEnd: Radius.circular(8),
-                    bottomStart: Radius.circular(36),
+                    topStart: Radius.circular(6),
+                    topEnd: Radius.circular(6),
+                    bottomEnd: Radius.circular(6),
+                    bottomStart: Radius.circular(26),
                   ),
                   onTap: widget.onTapReceivable,
                 ),
@@ -1011,10 +996,10 @@ class _BalanceHeroState extends State<_BalanceHero> {
                   onColor: ledger.onDebtContainer,
                   persianDigits: widget.persianDigits,
                   radius: const BorderRadiusDirectional.only(
-                    topStart: Radius.circular(8),
-                    topEnd: Radius.circular(8),
-                    bottomStart: Radius.circular(8),
-                    bottomEnd: Radius.circular(36),
+                    topStart: Radius.circular(6),
+                    topEnd: Radius.circular(6),
+                    bottomStart: Radius.circular(6),
+                    bottomEnd: Radius.circular(26),
                   ),
                   onTap: widget.onTapPayable,
                 ),
@@ -1088,32 +1073,32 @@ class _TotalTile extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 14, 20, 16),
+          padding: const EdgeInsets.fromLTRB(16, 9, 16, 10),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 children: [
-                  Icon(icon, size: 18, color: onColor),
+                  Icon(icon, size: 15, color: onColor),
                   const SizedBox(width: 6),
                   Flexible(
                     child: Text(
                       label,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: text.labelLarge?.copyWith(color: onColor),
+                      style: text.labelMedium?.copyWith(color: onColor),
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: 1),
               FittedBox(
                 fit: BoxFit.scaleDown,
                 alignment: AlignmentDirectional.centerStart,
                 child: AnimatedAmount(
                   amount: amount,
                   persianDigits: persianDigits,
-                  style: text.titleLargeEmphasized?.copyWith(
+                  style: text.titleMediumEmphasized?.copyWith(
                     color: onColor,
                     fontWeight: FontWeight.w700,
                   ),
@@ -1186,7 +1171,7 @@ class _ContactRow extends StatelessWidget {
           colorIndex: contact.colorIndex,
           isPinned: contact.isPinned,
         ),
-        const SizedBox(width: 16),
+        const SizedBox(width: 12),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1197,12 +1182,10 @@ class _ContactRow extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
-              const SizedBox(height: 2),
+              const SizedBox(height: 1),
               Text(
                 time == null ? subtitle : '$subtitle · $time',
-                style: text.bodyMedium?.copyWith(
-                  color: scheme.onSurfaceVariant,
-                ),
+                style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -1226,7 +1209,7 @@ class _ContactRow extends StatelessWidget {
                   fontWeight: FontWeight.w800,
                 ),
               ),
-              const SizedBox(height: 2),
+              const SizedBox(height: 1),
               Text(
                 statusLabel,
                 style: text.labelMedium?.copyWith(
@@ -1272,18 +1255,18 @@ class _SheetAction extends StatelessWidget {
         first: first,
         last: last,
         color: Theme.of(context).colorScheme.surfaceContainerHigh,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         onTap: (_) => onTap(),
         child: Row(
           children: [
             ShapeIcon(icon: icon, color: color, onColor: onColor),
-            const SizedBox(width: 16),
+            const SizedBox(width: 12),
             Expanded(
               child: Text(
                 label,
                 style: Theme.of(
                   context,
-                ).textTheme.titleMedium?.copyWith(color: labelColor),
+                ).textTheme.titleSmall?.copyWith(color: labelColor),
               ),
             ),
           ],

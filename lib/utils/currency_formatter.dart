@@ -2,7 +2,12 @@ import 'package:flutter/services.dart';
 import 'persian_utils.dart';
 
 class CurrencyTextInputFormatter extends TextInputFormatter {
+  const CurrencyTextInputFormatter({this.persianDigits = false});
+
   static const int maxDigits = 15;
+
+  /// Shows what is typed in Persian digits, like the rest of the app.
+  final bool persianDigits;
 
   @override
   TextEditingValue formatEditUpdate(
@@ -31,7 +36,10 @@ class CurrencyTextInputFormatter extends TextInputFormatter {
       digitsOnly = digitsOnly.substring(0, maxDigits);
     }
 
-    final String formatted = PersianUtils.formatWithCommas(digitsOnly);
+    final String grouped = PersianUtils.formatWithCommas(digitsOnly);
+    final String formatted = persianDigits
+        ? PersianUtils.toPersianDigits(grouped)
+        : grouped;
 
     return TextEditingValue(
       text: formatted,

@@ -262,7 +262,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     final ledger = LedgerColors.of(context);
-    final muted = text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant);
+    final muted = text.bodySmall?.copyWith(color: scheme.onSurfaceVariant);
 
     return Center(
       child: ConstrainedBox(
@@ -270,21 +270,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
         child: ListView(
           padding: EdgeInsets.fromLTRB(
             16,
-            MediaQuery.paddingOf(context).top + 20,
+            MediaQuery.paddingOf(context).top + 12,
             16,
-            32,
+            24,
           ),
           children: [
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 8),
               child: Text(
                 AppText.t(context, 'تنظیمات', 'Settings'),
-                style: text.headlineMediumEmphasized?.copyWith(
+                style: text.titleLargeEmphasized?.copyWith(
                   fontWeight: FontWeight.w800,
                 ),
               ),
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 14),
             SectionLabel(AppText.t(context, 'ظاهر و شخصی‌سازی', 'Appearance')),
             Entrance(
               child: ListSegment(
@@ -344,7 +344,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ),
             ),
-            const SizedBox(height: 28),
+            const SizedBox(height: 18),
             SectionLabel(
               AppText.t(context, 'زبان و واحد پول', 'Language & Currency'),
             ),
@@ -420,7 +420,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               'نمایش اعداد فارسی (۱۲۳)',
                               'Persian Numerals (۱۲۳)',
                             ),
-                            style: text.titleMedium,
+                            style: text.titleSmall,
                           ),
                           Text(
                             AppText.t(
@@ -449,7 +449,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ),
             ),
-            const SizedBox(height: 28),
+            const SizedBox(height: 18),
             SectionLabel(
               AppText.t(context, 'پشتیبان‌گیری و بازیابی', 'Backup & Restore'),
             ),
@@ -496,21 +496,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 padding: EdgeInsets.only(top: 16),
                 child: Center(child: LoadingIndicator.contained()),
               ),
-            const SizedBox(height: 28),
+            const SizedBox(height: 18),
             Entrance(
               index: 7,
               child: ListSegment(
                 color: scheme.primaryContainer,
-                padding: const EdgeInsets.all(20),
+                padding: const EdgeInsets.all(14),
                 child: Row(
                   children: [
                     MorphShape(
                       shape: MaterialShapes.cookie12Sided,
                       color: scheme.surface,
-                      size: 64,
-                      child: Image.asset('assets/app_icon.png', width: 36),
+                      size: 46,
+                      child: Image.asset('assets/app_icon.png', width: 26),
                     ),
-                    const SizedBox(width: 16),
+                    const SizedBox(width: 12),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -527,7 +527,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               'کاملاً آفلاین. داده‌های شما فقط روی دستگاه خودتان می‌ماند.',
                               'Fully offline. Your data stays on your device.',
                             ),
-                            style: text.bodyMedium?.copyWith(
+                            style: text.bodySmall?.copyWith(
                               color: scheme.onPrimaryContainer,
                             ),
                           ),
@@ -566,9 +566,9 @@ class _Field extends StatelessWidget {
       children: [
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4),
-          child: Text(label, style: Theme.of(context).textTheme.titleMedium),
+          child: Text(label, style: Theme.of(context).textTheme.titleSmall),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 8),
         child,
       ],
     );
@@ -609,7 +609,7 @@ class _AccentSwatch extends StatelessWidget {
               builder: (context, t, _) => Transform.scale(
                 scale: 0.88 + 0.12 * t,
                 child: SizedBox.square(
-                  dimension: 58,
+                  dimension: 42,
                   child: Stack(
                     alignment: Alignment.center,
                     children: [
@@ -655,15 +655,15 @@ class _AccentSwatch extends StatelessWidget {
                       Transform.scale(
                         scale: t < 0 ? 0 : t,
                         child: Container(
-                          width: 28,
-                          height: 28,
+                          width: 20,
+                          height: 20,
                           decoration: BoxDecoration(
                             color: tones.surface,
                             shape: BoxShape.circle,
                           ),
                           child: Icon(
                             Icons.check_rounded,
-                            size: 18,
+                            size: 13,
                             color: tones.primary,
                           ),
                         ),
@@ -730,17 +730,17 @@ class _BackupTile extends StatelessWidget {
               shape: shape,
               color: color,
               onColor: onColor,
-              size: 52,
+              size: 38,
             ),
-            const SizedBox(width: 16),
+            const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(title, style: text.titleMedium),
+                  Text(title, style: text.titleSmall),
                   Text(
                     subtitle,
-                    style: text.bodyMedium?.copyWith(
+                    style: text.bodySmall?.copyWith(
                       color: scheme.onSurfaceVariant,
                     ),
                   ),

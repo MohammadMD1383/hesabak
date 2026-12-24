@@ -95,9 +95,9 @@ class _ContactEditorSheetState extends State<_ContactEditorSheet> {
     return SafeArea(
       child: SingleChildScrollView(
         padding: EdgeInsets.fromLTRB(
-          24,
+          20,
           0,
-          24,
+          20,
           MediaQuery.viewInsetsOf(context).bottom + 16,
         ),
         child: Column(
@@ -115,11 +115,11 @@ class _ContactEditorSheetState extends State<_ContactEditorSheet> {
                   builder: (context, spin, _) => MorphShape(
                     shape: style.shape,
                     color: tones.primaryContainer,
-                    size: 112,
+                    size: 72,
                     turns: spin * 0.5,
                     child: Text(
                       initials,
-                      style: text.displaySmallEmphasized?.copyWith(
+                      style: text.headlineSmallEmphasized?.copyWith(
                         color: tones.onPrimaryContainer,
                       ),
                     ),
@@ -127,15 +127,15 @@ class _ContactEditorSheetState extends State<_ContactEditorSheet> {
                 ),
               ),
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 8),
             Text(
               widget.existing == null
                   ? AppText.t(context, 'افزودن مخاطب جدید', 'Add New Contact')
                   : AppText.t(context, 'ویرایش مخاطب', 'Edit Contact'),
               textAlign: TextAlign.center,
-              style: text.headlineSmallEmphasized,
+              style: text.titleLargeEmphasized,
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 14),
             TextField(
               controller: _name,
               autofocus: true,
@@ -146,7 +146,7 @@ class _ContactEditorSheetState extends State<_ContactEditorSheet> {
                 hintText: AppText.t(context, 'نام مخاطب', 'Contact name'),
               ),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 6),
             if (_showNote)
               Entrance(
                 offset: -24,
@@ -176,7 +176,7 @@ class _ContactEditorSheetState extends State<_ContactEditorSheet> {
                   ),
                 ),
               ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 8),
             Align(
               alignment: AlignmentDirectional.centerStart,
               child: Text(
@@ -186,7 +186,7 @@ class _ContactEditorSheetState extends State<_ContactEditorSheet> {
                 ),
               ),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 6),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
@@ -194,14 +194,11 @@ class _ContactEditorSheetState extends State<_ContactEditorSheet> {
                   Flexible(child: _buildSwatch(i, brightness)),
               ],
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 14),
             Row(
               children: [
                 Expanded(
                   child: FilledButton.tonal(
-                    style: FilledButton.styleFrom(
-                      sizeVariant: ButtonSizeVariant.medium,
-                    ),
                     onPressed: () => Navigator.pop(context, false),
                     child: FittedBox(
                       child: Text(AppText.t(context, 'انصراف', 'Cancel')),
@@ -212,9 +209,6 @@ class _ContactEditorSheetState extends State<_ContactEditorSheet> {
                 Expanded(
                   flex: 2,
                   child: FilledButton(
-                    style: FilledButton.styleFrom(
-                      sizeVariant: ButtonSizeVariant.medium,
-                    ),
                     onPressed: _name.text.trim().isEmpty ? null : _save,
                     child: Text(AppText.t(context, 'تایید', 'Confirm')),
                   ),
@@ -245,7 +239,7 @@ class _ContactEditorSheetState extends State<_ContactEditorSheet> {
           });
         },
         child: SizedBox(
-          height: 48,
+          height: 44,
           child: Center(
             child: SpringValue(
               value: selected ? 1 : 0,
@@ -258,7 +252,7 @@ class _ContactEditorSheetState extends State<_ContactEditorSheet> {
                     tones.primary,
                     t.clamp(0.0, 1.0),
                   )!,
-                  size: 38,
+                  size: 32,
                   child: selected
                       ? Icon(
                           Icons.check_rounded,
